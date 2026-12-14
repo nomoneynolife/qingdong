@@ -17,8 +17,8 @@ public final class OnboardingActivity extends Activity {
     private EditTexts fields;
 
     private static final class EditTexts {
-        android.widget.EditText height, weight, age, gender, ldl;
-        Spinner liver;
+        android.widget.EditText name, height, weight, age, ldl;
+        Spinner gender, liver;
     }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -54,10 +54,22 @@ public final class OnboardingActivity extends Activity {
         root.addView(helper("这些数据只保存在本机，不需要账号。之后可随时导出迁移。"));
 
         fields = new EditTexts();
+        fields.name = addField(root, "姓名", "请输入你的姓名或昵称");
         fields.height = addField(root, "身高", "例如 172（厘米）");
         fields.weight = addField(root, "体重", "例如 75.5（千克）");
         fields.age = addField(root, "年龄", "例如 32");
-        fields.gender = addField(root, "性别", "男 / 女");
+        root.addView(Ui.label(this, "性别"));
+        fields.gender = new Spinner(this);
+        fields.gender.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, new String[]{"男", "女"}));
+        fields.gender.setBackground(Ui.shape(Ui.SURFACE_2, 14, Ui.color("#29405D"), 1));
+        fields.gender.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        LinearLayout.LayoutParams genderLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        genderLp.topMargin = Ui.dp(this, 7);
+        genderLp.bottomMargin = Ui.dp(this, 14);
+        fields.gender.setLayoutParams(genderLp);
+        root.addView(fields.gender);
         fields.ldl = addField(root, "低密度脂蛋白 LDL", "例如 3.6（mmol/L）");
 
         root.addView(Ui.label(this, "脂肪肝基线（以体检报告为准）"));
@@ -123,15 +135,16 @@ public final class OnboardingActivity extends Activity {
             double height = Double.parseDouble(fields.height.getText().toString().trim());
             double weight = Double.parseDouble(fields.weight.getText().toString().trim());
             int age = Integer.parseInt(fields.age.getText().toString().trim());
-            String gender = fields.gender.getText().toString().trim();
+            String name = fields.name.getText().toString().trim();
+            String gender = fields.gender.getSelectedItemPosition() == 0 ? "男" : "女";
             double ldl = Double.parseDouble(fields.ldl.getText().toString().trim());
             int liver = fields.liver.getSelectedItemPosition();
-            if (height < 100 || height > 230 || weight < 25 || weight > 300 || age < 10 || age > 100
-                    || ldl < 0.5 || ldl > 15 || gender.isEmpty()) {
+            if (name.isEmpty() || height < 100 || height > 230 || weight < 25 || weight > 300
+                    || age < 10 || age > 100 || ldl < 0.5 || ldl > 15) {
                 throw new NumberFormatException();
             }
             DbHelper db = new DbHelper(this);
-            db.saveInitialProfile(height, weight, age, gender, ldl, liver);
+            db.saveInitialProfile(name, height, weight, age, gender, ldl, liver);
             db.prefs().edit().putBoolean(DbHelper.KEY_ONBOARDED, true).apply();
             ReminderScheduler.scheduleNext(this);
             openMain();

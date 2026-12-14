@@ -2,7 +2,6 @@ package com.qingdong.fit;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.TimePickerDialog;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +13,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.NumberPicker;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -33,7 +33,8 @@ public final class SettingsActivity extends Activity {
     private static final int REQ_CUSTOM_BACKGROUND = 3007;
     private DbHelper db;
     private Switch reminder;
-    private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus, reminderMusic, reminderBackground;
+    private TextView reminderTime, dailyGoal, batteryStatus, fullScreenStatus, autoStartStatus,
+            popupStatus, reminderStatus, reminderMusic, reminderBackground;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
     private LinearLayout reminderDetails;
     private android.widget.Button reminderDetailsButton;
@@ -128,14 +129,26 @@ public final class SettingsActivity extends Activity {
         batteryStatus = Ui.text(this, batteryText(), 13, Ui.ORANGE, true);
         batteryStatus.setPadding(0, Ui.dp(this, 12), 0, 0);
         surviveCard.addView(batteryStatus);
+        fullScreenStatus = Ui.text(this, fullScreenText(), 13, Ui.MINT, true);
+        fullScreenStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
+        fullScreenStatus.setOnClickListener(v -> openFullScreenSettings());
+        surviveCard.addView(fullScreenStatus);
+        autoStartStatus = Ui.text(this, "应用自启动：需手动确认（厂商设置）  ›", 13, Ui.MINT, true);
+        autoStartStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
+        autoStartStatus.setOnClickListener(v -> openAppSettings("请在应用信息中找到“自启动”，并允许轻动后台运行。"));
+        surviveCard.addView(autoStartStatus);
+        popupStatus = Ui.text(this, "后台弹出界面：需手动确认（厂商设置）  ›", 13, Ui.MINT, true);
+        popupStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
+        popupStatus.setOnClickListener(v -> openAppSettings("请在应用信息或权限管理中允许“后台弹出界面”。"));
+        surviveCard.addView(popupStatus);
+        surviveCard.addView(Ui.text(this, "自启动和后台弹出界面没有跨厂商统一读取接口，请以系统设置中的实际开关为准。", 12, Ui.MUTED, false));
         surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button battery = Ui.button(this, "申请忽略电池优化", false);
         battery.setOnClickListener(v -> requestBatteryWhitelist());
         surviveCard.addView(battery);
         surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button appSettings = Ui.button(this, "打开应用系统设置", false);
-        appSettings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName()))));
+        appSettings.setOnClickListener(v -> openAppSettings("请检查自启动、后台运行和后台弹出界面权限。"));
         surviveCard.addView(appSettings);
         root.addView(surviveCard);
 
@@ -296,21 +309,65 @@ public final class SettingsActivity extends Activity {
     }
 
     private String timeString() {
-        return String.format(java.util.Locale.CHINA, "%02d:%02d",
+        return String.format(java.util.Locale.CHINA, "%02d:%02d:%02d",
                 db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19),
-                db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30));
+                db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30),
+                db.prefs().getInt(DbHelper.KEY_REMINDER_SECOND, 0));
     }
 
     private void pickTime() {
         int h = db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19);
         int m = db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30);
-        new TimePickerDialog(this, (view, hour, minute) -> {
-            db.prefs().edit().putInt(DbHelper.KEY_REMINDER_HOUR, hour)
-                    .putInt(DbHelper.KEY_REMINDER_MINUTE, minute).apply();
-            reminderTime.setText("提醒时间  " + String.format(java.util.Locale.CHINA, "%02d:%02d", hour, minute));
-            ReminderScheduler.scheduleNext(this);
-            updateReminderStatus();
-        }, h, m, true).show();
+        int s = db.prefs().getInt(DbHelper.KEY_REMINDER_SECOND, 0);
+        NumberPicker hourPicker = numberPicker(h, 0, 23);
+        NumberPicker minutePicker = numberPicker(m, 0, 59);
+        NumberPicker secondPicker = numberPicker(s, 0, 59);
+
+        LinearLayout row = Ui.vertical(this);
+        row.setGravity(android.view.Gravity.CENTER);
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), 0);
+        LinearLayout pickers = new LinearLayout(this);
+        pickers.setGravity(android.view.Gravity.CENTER);
+        pickers.addView(hourPicker);
+        pickers.addView(timeSeparator(":"));
+        pickers.addView(minutePicker);
+        pickers.addView(timeSeparator(":"));
+        pickers.addView(secondPicker);
+        row.addView(pickers);
+        row.addView(Ui.text(this, "时          分          秒", 12, Ui.MUTED, false));
+
+        new AlertDialog.Builder(this)
+                .setTitle("设置提醒时间")
+                .setView(row)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", (dialog, which) -> {
+                    int hour = hourPicker.getValue();
+                    int minute = minutePicker.getValue();
+                    int second = secondPicker.getValue();
+                    db.prefs().edit().putInt(DbHelper.KEY_REMINDER_HOUR, hour)
+                            .putInt(DbHelper.KEY_REMINDER_MINUTE, minute)
+                            .putInt(DbHelper.KEY_REMINDER_SECOND, second).apply();
+                    reminderTime.setText("提醒时间  " + String.format(java.util.Locale.CHINA,
+                            "%02d:%02d:%02d", hour, minute, second));
+                    ReminderScheduler.scheduleNext(this);
+                    updateReminderStatus();
+                })
+                .show();
+    }
+
+    private NumberPicker numberPicker(int value, int min, int max) {
+        NumberPicker picker = new NumberPicker(this);
+        picker.setMinValue(min);
+        picker.setMaxValue(max);
+        picker.setValue(value);
+        picker.setFormatter(v -> String.format(java.util.Locale.CHINA, "%02d", v));
+        return picker;
+    }
+
+    private TextView timeSeparator(String text) {
+        TextView separator = Ui.text(this, text, 24, Ui.TEXT, true);
+        separator.setPadding(Ui.dp(this, 2), 0, Ui.dp(this, 2), Ui.dp(this, 24));
+        return separator;
     }
 
     private void pickGoal() {
@@ -321,6 +378,34 @@ public final class SettingsActivity extends Activity {
                     db.prefs().edit().putInt(DbHelper.KEY_DAILY_GOAL, values[which]).apply();
                     dailyGoal.setText("每日目标  " + values[which] + " 分钟");
                 }).show();
+    }
+
+    private String fullScreenText() {
+        boolean allowed = ReminderAlerts.hasFullScreenPermission(this);
+        return allowed ? "锁屏显示：已允许全屏通知（正常）" : "锁屏显示：未允许全屏通知，点击去设置  ›";
+    }
+
+    private void openFullScreenSettings() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:" + getPackageName())));
+                return;
+            } catch (Exception ignored) {
+                // Fall through to the application details page.
+            }
+        }
+        openAppSettings("请在通知管理中允许“全屏通知”。");
+    }
+
+    private void openAppSettings(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
     }
 
     private String batteryText() {
@@ -444,6 +529,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (batteryStatus != null) batteryStatus.setText(batteryText());
+        if (fullScreenStatus != null) fullScreenStatus.setText(fullScreenText());
         updateReminderStatus();
     }
 

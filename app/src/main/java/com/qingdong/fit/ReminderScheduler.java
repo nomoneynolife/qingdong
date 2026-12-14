@@ -23,11 +23,12 @@ public final class ReminderScheduler {
         }
         int hour = db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19);
         int minute = db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30);
+        int second = Math.max(0, Math.min(59, db.prefs().getInt(DbHelper.KEY_REMINDER_SECOND, 0)));
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(System.currentTimeMillis());
         cal.set(Calendar.HOUR_OF_DAY, hour);
         cal.set(Calendar.MINUTE, minute);
-        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.SECOND, second);
         cal.set(Calendar.MILLISECOND, 0);
         if (cal.getTimeInMillis() <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1);
         long triggerAt = cal.getTimeInMillis();
@@ -39,10 +40,15 @@ public final class ReminderScheduler {
         PendingIntent pi = PendingIntent.getBroadcast(context, 1001, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            if (Build.VERSION.SDK_INT >= 23 && canScheduleExact(context)) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-            } else if (Build.VERSION.SDK_INT >= 23) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            if (Build.VERSION.SDK_INT >= 21) {
+                // Vivo may freeze cached apps and drop ordinary exact alarms.
+                // AlarmClock alarms are treated as user-visible alarms and are
+                // exempt from Doze/app standby restrictions.
+                Intent show = new Intent(context, MainActivity.class);
+                show.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                PendingIntent showPi = PendingIntent.getActivity(context, 1004, show,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, showPi), pi);
             } else {
                 am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
             }
@@ -62,10 +68,12 @@ public final class ReminderScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         long at = System.currentTimeMillis() + Math.max(1, minutes) * 60_000L;
         try {
-            if (Build.VERSION.SDK_INT >= 23 && canScheduleExact(context)) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            } else if (Build.VERSION.SDK_INT >= 23) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            if (Build.VERSION.SDK_INT >= 21) {
+                Intent show = new Intent(context, MainActivity.class);
+                show.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                PendingIntent showPi = PendingIntent.getActivity(context, 1005, show,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showPi), pi);
             } else {
                 am.set(AlarmManager.RTC_WAKEUP, at, pi);
             }

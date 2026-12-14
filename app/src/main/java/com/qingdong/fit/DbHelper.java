@@ -23,6 +23,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_REMINDER = "reminder_enabled";
     public static final String KEY_REMINDER_HOUR = "reminder_hour";
     public static final String KEY_REMINDER_MINUTE = "reminder_minute";
+    public static final String KEY_REMINDER_SECOND = "reminder_second";
     public static final String KEY_REMINDER_FULL_SCREEN = "reminder_full_screen";
     public static final String KEY_REMINDER_SOUND = "reminder_sound";
     public static final String KEY_REMINDER_VIBRATE = "reminder_vibrate";
@@ -37,7 +38,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
 
     private static final String DB_NAME = "qingdong.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
     private final Context context;
 
     public DbHelper(Context context) {
@@ -72,7 +73,20 @@ public final class DbHelper extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // First release. Future schema changes should be added here.
+        if (oldVersion < 2 && !hasColumn(db, "profile", "name")) {
+            db.execSQL("ALTER TABLE profile ADD COLUMN name TEXT NOT NULL DEFAULT ''");
+        }
+    }
+
+    private boolean hasColumn(SQLiteDatabase db, String table, String column) {
+        Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null);
+        try {
+            int nameIndex = c.getColumnIndex("name");
+            while (c.moveToNext()) {
+                if (column.equals(c.getString(nameIndex))) return true;
+            }
+            return false;
+        } finally { c.close(); }
     }
 
     public boolean hasProfile() {
@@ -81,7 +95,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         try { return c.moveToFirst(); } finally { c.close(); }
     }
 
-    public void saveInitialProfile(double heightCm, double weightKg, int age, String gender,
+    public void saveInitialProfile(String name, double heightCm, double weightKg, int age, String gender,
                                    double ldl, int liverGrade) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -90,6 +104,7 @@ public final class DbHelper extends SQLiteOpenHelper {
             db.delete("metrics", null, null);
             ContentValues p = new ContentValues();
             p.put("id", 1);
+            p.put("name", name);
             p.put("height_cm", heightCm);
             p.put("weight_kg", weightKg);
             p.put("age", age);
@@ -123,12 +138,34 @@ public final class DbHelper extends SQLiteOpenHelper {
         db.update("profile", p, "id=1", null);
     }
 
+    public void updateProfile(String name, String gender) {
+        ContentValues values = new ContentValues();
+        values.put("name", name);
+        values.put("gender", gender);
+        getWritableDatabase().update("profile", values, "id=1", null);
+    }
+
+    public void resetAllData() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("points", null, null);
+            db.delete("workouts", null, null);
+            db.delete("metrics", null, null);
+            db.delete("profile", null, null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     public Profile getProfile() {
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = db.rawQuery("SELECT * FROM profile WHERE id=1", null);
         try {
             if (!c.moveToFirst()) return null;
             Profile p = new Profile();
+            p.name = c.getString(c.getColumnIndexOrThrow("name"));
             p.heightCm = c.getDouble(c.getColumnIndexOrThrow("height_cm"));
             p.weightKg = c.getDouble(c.getColumnIndexOrThrow("weight_kg"));
             p.age = c.getInt(c.getColumnIndexOrThrow("age"));
@@ -336,6 +373,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         settings.put("reminderEnabled", sp.getBoolean(KEY_REMINDER, true));
         settings.put("reminderHour", sp.getInt(KEY_REMINDER_HOUR, 19));
         settings.put("reminderMinute", sp.getInt(KEY_REMINDER_MINUTE, 30));
+        settings.put("reminderSecond", sp.getInt(KEY_REMINDER_SECOND, 0));
         settings.put("reminderFullScreen", sp.getBoolean(KEY_REMINDER_FULL_SCREEN, true));
         settings.put("reminderSound", sp.getBoolean(KEY_REMINDER_SOUND, true));
         settings.put("reminderVibrate", sp.getBoolean(KEY_REMINDER_VIBRATE, true));
@@ -347,6 +385,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         Profile p = getProfile();
         if (p != null) {
             JSONObject profile = new JSONObject();
+            profile.put("name", p.name);
             profile.put("heightCm", p.heightCm);
             profile.put("weightKg", p.weightKg);
             profile.put("age", p.age);
@@ -427,6 +466,7 @@ public final class DbHelper extends SQLiteOpenHelper {
 
             ContentValues p = new ContentValues();
             p.put("id", 1);
+            p.put("name", profile.optString("name", "用户"));
             p.put("height_cm", profile.getDouble("heightCm"));
             p.put("weight_kg", profile.getDouble("weightKg"));
             p.put("age", profile.getInt("age"));
@@ -481,6 +521,7 @@ public final class DbHelper extends SQLiteOpenHelper {
                         .putBoolean(KEY_REMINDER, settings.optBoolean("reminderEnabled", true))
                         .putInt(KEY_REMINDER_HOUR, settings.optInt("reminderHour", 19))
                         .putInt(KEY_REMINDER_MINUTE, settings.optInt("reminderMinute", 30))
+                        .putInt(KEY_REMINDER_SECOND, settings.optInt("reminderSecond", 0))
                         .putBoolean(KEY_REMINDER_FULL_SCREEN, settings.optBoolean("reminderFullScreen", true))
                         .putBoolean(KEY_REMINDER_SOUND, settings.optBoolean("reminderSound", true))
                         .putBoolean(KEY_REMINDER_VIBRATE, settings.optBoolean("reminderVibrate", true))
@@ -501,7 +542,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final class Profile {
         public double heightCm, weightKg, initialWeight, initialLdl;
         public int age, initialLiver;
-        public String gender;
+        public String name, gender;
         public long createdAt;
     }
 
