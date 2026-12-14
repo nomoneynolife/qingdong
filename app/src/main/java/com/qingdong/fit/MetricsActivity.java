@@ -1,14 +1,22 @@
 package com.qingdong.fit;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Toast;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 public final class MetricsActivity extends Activity {
+    private static final int REQ_RESET_BACKUP = 5001;
     private android.widget.EditText weight, ldl;
     private Spinner liver;
 
@@ -59,6 +67,12 @@ public final class MetricsActivity extends Activity {
         android.widget.Button save = Ui.button(this, "保存复测数据", true);
         save.setOnClickListener(v -> save());
         root.addView(save);
+        root.addView(Ui.spacer(this, 22));
+        root.addView(Ui.text(this, "重新开始", 17, Ui.TEXT, true));
+        root.addView(Ui.text(this, "清空健康指标和运动记录，并重新建立个人基线。", 12, Ui.MUTED, false));
+        android.widget.Button reset = Ui.button(this, "重置数据", false);
+        reset.setOnClickListener(v -> confirmReset());
+        root.addView(reset);
     }
 
     private android.widget.EditText field(LinearLayout root, String label, String value) {
@@ -72,6 +86,63 @@ public final class MetricsActivity extends Activity {
         e.setLayoutParams(lp);
         root.addView(e);
         return e;
+    }
+
+    private void confirmReset() {
+        new AlertDialog.Builder(this)
+                .setTitle("重置数据")
+                .setMessage("是否保存原有数据？\n\n保存后将生成“姓名+日期时间.json”备份文件；不保存则直接清空并重新开始。")
+                .setNeutralButton("取消", null)
+                .setNegativeButton("不保存，直接重置", (dialog, which) -> performReset())
+                .setPositiveButton("保存后重置", (dialog, which) -> createBackup())
+                .show();
+    }
+
+    private void createBackup() {
+        DbHelper db = new DbHelper(this);
+        DbHelper.Profile profile = db.getProfile();
+        String name = profile == null || profile.name.trim().isEmpty() ? "用户" : profile.name.trim();
+        name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        String time = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(new Date());
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, name + "_" + time + ".json");
+        try {
+            startActivityForResult(intent, REQ_RESET_BACKUP);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开文件保存器，未重置任何数据", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_RESET_BACKUP) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            Toast.makeText(this, "已取消保存，未重置任何数据", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Uri uri = data.getData();
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new Exception("无法创建文件");
+            out.write(new DbHelper(this).exportJson().getBytes("UTF-8"));
+            out.flush();
+            performReset();
+        } catch (Exception e) {
+            Toast.makeText(this, "备份保存失败，未重置任何数据", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void performReset() {
+        ReminderScheduler.cancel(this);
+        stopService(new Intent(this, WorkoutService.class));
+        DbHelper db = new DbHelper(this);
+        db.resetAllData();
+        db.prefs().edit().clear().apply();
+        Intent onboarding = new Intent(this, OnboardingActivity.class);
+        onboarding.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(onboarding);
+        finish();
     }
 
     private void save() {

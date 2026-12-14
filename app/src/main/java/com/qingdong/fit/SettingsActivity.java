@@ -152,6 +152,40 @@ public final class SettingsActivity extends Activity {
         surviveCard.addView(appSettings);
         root.addView(surviveCard);
 
+        DbHelper.Profile profile = db.getProfile();
+        if (profile != null) {
+            LinearLayout profileCard = Ui.card(this);
+            profileCard.addView(Ui.text(this, "个人资料", 17, Ui.TEXT, true));
+            profileCard.addView(Ui.text(this, "姓名和性别会显示在主界面的问候语中。", 12, Ui.MUTED, false));
+            profileCard.addView(Ui.label(this, "姓名"));
+            android.widget.EditText nameInput = Ui.input(this, "请输入姓名或昵称");
+            nameInput.setText(profile.name);
+            nameInput.setSingleLine(true);
+            profileCard.addView(nameInput);
+            profileCard.addView(Ui.label(this, "性别"));
+            android.widget.Spinner genderSpinner = new android.widget.Spinner(this);
+            genderSpinner.setAdapter(new android.widget.ArrayAdapter<>(this,
+                    android.R.layout.simple_spinner_dropdown_item, new String[]{"男", "女"}));
+            genderSpinner.setSelection("女".equals(profile.gender) ? 1 : 0);
+            genderSpinner.setBackground(Ui.shape(Ui.SURFACE_2, 14, Ui.color("#29405D"), 1));
+            genderSpinner.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            profileCard.addView(genderSpinner);
+            profileCard.addView(Ui.spacer(this, 16));
+            android.widget.Button saveProfile = Ui.button(this, "保存个人资料", true);
+            saveProfile.setOnClickListener(v -> {
+                String name = nameInput.getText().toString().trim();
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "请输入姓名或昵称", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String gender = genderSpinner.getSelectedItemPosition() == 0 ? "男" : "女";
+                db.updateProfile(name, gender);
+                Toast.makeText(this, "个人资料已保存", Toast.LENGTH_SHORT).show();
+            });
+            profileCard.addView(saveProfile);
+            root.addView(profileCard);
+        }
+
         LinearLayout dataCard = Ui.card(this);
         dataCard.addView(Ui.text(this, "数据迁移", 17, Ui.TEXT, true));
         dataCard.addView(Ui.spacer(this, 8));
@@ -167,7 +201,7 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.8", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.14", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
     }

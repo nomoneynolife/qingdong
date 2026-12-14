@@ -180,7 +180,10 @@ public final class MainActivity extends Activity {
         lp.bottomMargin = Ui.dp(this, 14);
         hero.setLayoutParams(lp);
 
-        hero.addView(Ui.text(this, greeting(), 13, Ui.MINT, true));
+        TextView greetingView = Ui.text(this, greeting(), 13, Ui.MINT, true);
+        greetingView.setCompoundDrawablesWithIntrinsicBounds(genderIcon(), 0, 0, 0);
+        greetingView.setCompoundDrawablePadding(Ui.dp(this, 7));
+        hero.addView(greetingView);
         hero.addView(Ui.spacer(this, 6));
         hero.addView(Ui.text(this, active ? "保持节奏，正在记录" : "今天，也为健康动一点", 23, Ui.TEXT, true));
         hero.addView(Ui.spacer(this, 8));
@@ -334,11 +337,21 @@ public final class MainActivity extends Activity {
 
     private String greeting() {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        if (h < 6) return "夜深了，注意休息";
-        if (h < 11) return "早上好";
-        if (h < 14) return "中午好";
-        if (h < 18) return "下午好";
-        return "晚上好";
+        String text;
+        if (h < 6) text = "夜深了，注意休息";
+        else if (h < 11) text = "早上好";
+        else if (h < 14) text = "中午好";
+        else if (h < 18) text = "下午好";
+        else text = "晚上好";
+        DbHelper.Profile profile = db.getProfile();
+        if (profile == null || profile.name == null || profile.name.trim().isEmpty()) return text;
+        return text + "  " + profile.name.trim();
+    }
+
+    private int genderIcon() {
+        DbHelper.Profile profile = db.getProfile();
+        return profile != null && "女".equals(profile.gender)
+                ? R.drawable.ic_gender_female : R.drawable.ic_gender_male;
     }
 
     private void chooseWorkoutType() {
