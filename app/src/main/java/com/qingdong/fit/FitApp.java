@@ -25,5 +25,6 @@ public final class FitApp extends Application {
             reminder.setDescription("每日运动提醒");
             manager.createNotificationChannel(reminder);
         }
+        ReminderAlerts.syncChannel(this);
     }
 }

@@ -10,9 +10,17 @@ import java.util.Calendar;
 public final class ReminderScheduler {
     private ReminderScheduler() {}
 
-    public static void scheduleNext(Context context) {
+    public static boolean canScheduleExact(Context context) {
+        AlarmManager am = context.getSystemService(AlarmManager.class);
+        return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+    }
+
+    public static long scheduleNext(Context context) {
         DbHelper db = new DbHelper(context);
-        if (!db.prefs().getBoolean(DbHelper.KEY_REMINDER, true)) return;
+        if (!db.prefs().getBoolean(DbHelper.KEY_REMINDER, true)) {
+            db.prefs().edit().remove(DbHelper.KEY_REMINDER_NEXT_AT).apply();
+            return 0;
+        }
         int hour = db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19);
         int minute = db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30);
         Calendar cal = Calendar.getInstance();
@@ -22,20 +30,52 @@ public final class ReminderScheduler {
         cal.set(Calendar.SECOND, 0);
         cal.set(Calendar.MILLISECOND, 0);
         if (cal.getTimeInMillis() <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1);
+        long triggerAt = cal.getTimeInMillis();
+        db.prefs().edit().putLong(DbHelper.KEY_REMINDER_NEXT_AT, triggerAt).apply();
 
         AlarmManager am = context.getSystemService(AlarmManager.class);
         Intent intent = new Intent(context, ReminderReceiver.class);
         intent.setAction("com.qingdong.fit.DAILY_REMINDER");
         PendingIntent pi = PendingIntent.getBroadcast(context, 1001, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
-        } else {
-            am.set(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+        try {
+            if (Build.VERSION.SDK_INT >= 23 && canScheduleExact(context)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+        } catch (SecurityException e) {
+            // Permission may have been revoked between the check and scheduling.
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+        }
+        return triggerAt;
+    }
+
+    public static void scheduleIn(Context context, int minutes) {
+        AlarmManager am = context.getSystemService(AlarmManager.class);
+        Intent intent = new Intent(context, ReminderReceiver.class);
+        intent.setAction(ReminderReceiver.ACTION_TEST_REMINDER);
+        intent.putExtra("snooze", true);
+        PendingIntent pi = PendingIntent.getBroadcast(context, 2000, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        long at = System.currentTimeMillis() + Math.max(1, minutes) * 60_000L;
+        try {
+            if (Build.VERSION.SDK_INT >= 23 && canScheduleExact(context)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+        } catch (SecurityException ignored) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         }
     }
 
     public static void cancel(Context context) {
+        new DbHelper(context).prefs().edit().remove(DbHelper.KEY_REMINDER_NEXT_AT).apply();
         AlarmManager am = context.getSystemService(AlarmManager.class);
         Intent intent = new Intent(context, ReminderReceiver.class);
         intent.setAction("com.qingdong.fit.DAILY_REMINDER");

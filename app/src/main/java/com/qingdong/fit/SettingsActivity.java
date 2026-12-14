@@ -3,7 +3,9 @@ package com.qingdong.fit;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,9 +25,13 @@ import java.nio.charset.StandardCharsets;
 public final class SettingsActivity extends Activity {
     private static final int REQ_EXPORT = 3001;
     private static final int REQ_IMPORT = 3002;
+    private static final int REQ_NOTIFICATIONS = 3003;
+    private static final int REQ_EXACT_ALARM = 3004;
+    private static final int REQ_FULL_SCREEN = 3005;
     private DbHelper db;
     private Switch reminder;
-    private TextView reminderTime, dailyGoal, batteryStatus;
+    private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus;
+    private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -56,6 +62,29 @@ public final class SettingsActivity extends Activity {
             if (checked) ReminderScheduler.scheduleNext(this); else ReminderScheduler.cancel(this);
         });
         remindCard.addView(reminder);
+        remindCard.addView(Ui.text(this, "提醒方式", 13, Ui.MUTED, true));
+        remindCard.addView(Ui.spacer(this, 8));
+        fullScreenSwitch = reminderSwitch("全屏提醒（锁屏时也可显示）", DbHelper.KEY_REMINDER_FULL_SCREEN, true);
+        soundSwitch = reminderSwitch("提醒声音", DbHelper.KEY_REMINDER_SOUND, true);
+        vibrateSwitch = reminderSwitch("提醒震动", DbHelper.KEY_REMINDER_VIBRATE, true);
+        remindCard.addView(fullScreenSwitch);
+        remindCard.addView(soundSwitch);
+        remindCard.addView(vibrateSwitch);
+        reminderStatus = Ui.text(this, "", 12, Ui.ORANGE, false);
+        remindCard.addView(reminderStatus);
+        android.widget.Button permissions = Ui.button(this, "检查提醒权限", false);
+        permissions.setOnClickListener(v -> openReminderPermissions());
+        remindCard.addView(Ui.spacer(this, 12));
+        remindCard.addView(permissions);
+        remindCard.addView(Ui.spacer(this, 12));
+        android.widget.Button test = Ui.button(this, "立即测试提醒", false);
+        test.setOnClickListener(v -> {
+            ReminderAlerts.syncChannel(this);
+            Intent intent = new Intent(this, ReminderReceiver.class);
+            intent.setAction(ReminderReceiver.ACTION_TEST_REMINDER);
+            sendBroadcast(intent);
+        });
+        remindCard.addView(test);
         reminderTime = Ui.text(this, "提醒时间  " + timeString(), 14, Ui.MINT, true);
         reminderTime.setPadding(0, Ui.dp(this, 14), 0, 0);
         reminderTime.setOnClickListener(v -> pickTime());
@@ -99,9 +128,71 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.2", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.3", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
+    }
+
+    private Switch reminderSwitch(String label, String key, boolean defaultValue) {
+        Switch view = new Switch(this);
+        view.setText(label);
+        view.setTextColor(Ui.TEXT);
+        view.setChecked(db.prefs().getBoolean(key, defaultValue));
+        view.setOnCheckedChangeListener((v, checked) -> {
+            db.prefs().edit().putBoolean(key, checked).apply();
+            ReminderAlerts.syncChannel(this);
+            updateReminderStatus();
+        });
+        return view;
+    }
+
+    private void openReminderPermissions() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 31 && !ReminderScheduler.canScheduleExact(this)) {
+            try {
+                startActivityForResult(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:" + getPackageName())), REQ_EXACT_ALARM);
+            } catch (Exception e) {
+                Toast.makeText(this, "请在系统设置中允许闹钟和提醒", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (fullScreenSwitch.isChecked() && !ReminderAlerts.hasFullScreenPermission(this)) {
+            try {
+                startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:" + getPackageName())), REQ_FULL_SCREEN);
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            }
+            return;
+        }
+        ReminderScheduler.scheduleNext(this);
+        updateReminderStatus();
+        Toast.makeText(this, "提醒权限正常，已重新校准下一次提醒", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateReminderStatus() {
+        if (reminderStatus == null) return;
+        StringBuilder status = new StringBuilder();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) status.append("通知权限未开启\n");
+        if (!ReminderScheduler.canScheduleExact(this)) status.append("精确闹钟未开启，提醒可能延迟\n");
+        if (fullScreenSwitch.isChecked() && !ReminderAlerts.hasFullScreenPermission(this)) {
+            status.append("全屏通知权限未开启，将使用普通通知");
+        }
+        if (status.length() == 0) {
+            long next = db.prefs().getLong(DbHelper.KEY_REMINDER_NEXT_AT, 0);
+            status.append(reminder.isChecked() && next > 0
+                    ? "提醒正常 · 下次 " + new java.text.SimpleDateFormat("MM月dd日 HH:mm",
+                            java.util.Locale.CHINA).format(new java.util.Date(next))
+                    : "提醒权限正常 · 每日提醒已关闭");
+        }
+        reminderStatus.setText(status.toString());
     }
 
     private String timeString() {
@@ -118,6 +209,7 @@ public final class SettingsActivity extends Activity {
                     .putInt(DbHelper.KEY_REMINDER_MINUTE, minute).apply();
             reminderTime.setText("提醒时间  " + String.format(java.util.Locale.CHINA, "%02d:%02d", hour, minute));
             ReminderScheduler.scheduleNext(this);
+            updateReminderStatus();
         }, h, m, true).show();
     }
 
@@ -171,6 +263,11 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXACT_ALARM || requestCode == REQ_FULL_SCREEN) {
+            updateReminderStatus();
+            ReminderScheduler.scheduleNext(this);
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == REQ_EXPORT) {
@@ -203,5 +300,16 @@ public final class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (batteryStatus != null) batteryStatus.setText(batteryText());
+        updateReminderStatus();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIFICATIONS) {
+            updateReminderStatus();
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                ReminderScheduler.scheduleNext(this);
+            }
+        }
     }
 }

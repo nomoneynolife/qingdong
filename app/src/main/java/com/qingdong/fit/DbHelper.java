@@ -23,6 +23,10 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_REMINDER = "reminder_enabled";
     public static final String KEY_REMINDER_HOUR = "reminder_hour";
     public static final String KEY_REMINDER_MINUTE = "reminder_minute";
+    public static final String KEY_REMINDER_FULL_SCREEN = "reminder_full_screen";
+    public static final String KEY_REMINDER_SOUND = "reminder_sound";
+    public static final String KEY_REMINDER_VIBRATE = "reminder_vibrate";
+    public static final String KEY_REMINDER_NEXT_AT = "reminder_next_at";
     public static final String KEY_DAILY_GOAL = "daily_goal_minutes";
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
 
@@ -326,6 +330,9 @@ public final class DbHelper extends SQLiteOpenHelper {
         settings.put("reminderEnabled", sp.getBoolean(KEY_REMINDER, true));
         settings.put("reminderHour", sp.getInt(KEY_REMINDER_HOUR, 19));
         settings.put("reminderMinute", sp.getInt(KEY_REMINDER_MINUTE, 30));
+        settings.put("reminderFullScreen", sp.getBoolean(KEY_REMINDER_FULL_SCREEN, true));
+        settings.put("reminderSound", sp.getBoolean(KEY_REMINDER_SOUND, true));
+        settings.put("reminderVibrate", sp.getBoolean(KEY_REMINDER_VIBRATE, true));
         settings.put("dailyGoalMinutes", sp.getInt(KEY_DAILY_GOAL, 30));
         root.put("settings", settings);
 
@@ -467,6 +474,9 @@ public final class DbHelper extends SQLiteOpenHelper {
                         .putBoolean(KEY_REMINDER, settings.optBoolean("reminderEnabled", true))
                         .putInt(KEY_REMINDER_HOUR, settings.optInt("reminderHour", 19))
                         .putInt(KEY_REMINDER_MINUTE, settings.optInt("reminderMinute", 30))
+                        .putBoolean(KEY_REMINDER_FULL_SCREEN, settings.optBoolean("reminderFullScreen", true))
+                        .putBoolean(KEY_REMINDER_SOUND, settings.optBoolean("reminderSound", true))
+                        .putBoolean(KEY_REMINDER_VIBRATE, settings.optBoolean("reminderVibrate", true))
                         .putInt(KEY_DAILY_GOAL, settings.optInt("dailyGoalMinutes", 30))
                         .apply();
             }

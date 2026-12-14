@@ -1,0 +1,48 @@
+package com.qingdong.fit;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+
+public final class ReminderAlerts {
+    private ReminderAlerts() {}
+
+    public static void syncChannel(Context context) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        DbHelper db = new DbHelper(context);
+        boolean sound = db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true);
+        boolean vibrate = db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true);
+        boolean fullScreen = db.prefs().getBoolean(DbHelper.KEY_REMINDER_FULL_SCREEN, true);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = new NotificationChannel(FitApp.CHANNEL_REMINDER,
+                "每日运动提醒", NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("每日运动提醒；声音、震动与全屏由应用内设置控制");
+        channel.setShowBadge(true);
+        channel.enableVibration(vibrate);
+        channel.setVibrationPattern(vibrate ? new long[]{0, 350, 180, 350} : null);
+        if (sound) {
+            channel.setSound(Settings.System.DEFAULT_RINGTONE_URI,
+                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        } else {
+            channel.setSound(null, null);
+        }
+        channel.setBypassDnd(false);
+        manager.createNotificationChannel(channel);
+        // IMPORTANCE_HIGH is required for a reliable full-screen intent.
+        if (fullScreen && channel.getImportance() < NotificationManager.IMPORTANCE_HIGH) {
+            channel.setImportance(NotificationManager.IMPORTANCE_HIGH);
+            manager.createNotificationChannel(channel);
+        }
+    }
+
+    public static boolean hasFullScreenPermission(Context context) {
+        if (Build.VERSION.SDK_INT < 34) return true;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        return manager.canUseFullScreenIntent();
+    }
+}
