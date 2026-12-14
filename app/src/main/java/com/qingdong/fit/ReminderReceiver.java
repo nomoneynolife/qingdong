@@ -44,6 +44,22 @@ public final class ReminderReceiver extends BroadcastReceiver {
         fullScreen.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent fullPi = PendingIntent.getActivity(context, 1003, fullScreen,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        // Exact alarms temporarily allow background activity starts. Launching directly
+        // turns the screen on even when vivo declines the notification's full-screen intent.
+        // The high-importance alarm notification remains as a fallback if the OS blocks it.
+        boolean showFullScreen = Build.VERSION.SDK_INT < 34
+                || (db.prefs().getBoolean(DbHelper.KEY_REMINDER_FULL_SCREEN, true)
+                && ReminderAlerts.hasFullScreenPermission(context));
+        boolean pageStarted = false;
+        if (showFullScreen) {
+            try {
+                context.startActivity(fullScreen);
+                pageStarted = true;
+            } catch (Exception ignored) {
+                // Notification full-screen intent may still work on restricted devices.
+            }
+        }
         Intent dismiss = new Intent("com.qingdong.fit.DISMISS_REMINDER");
         dismiss.setPackage(context.getPackageName());
         PendingIntent dismissPi = PendingIntent.getBroadcast(context, 1004, dismiss,
@@ -61,8 +77,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 .setContentIntent(openPi)
                 .addAction(0, "知道了", dismissPi)
                 .setPriority(Notification.PRIORITY_HIGH);
-        if (Build.VERSION.SDK_INT >= 34 && db.prefs().getBoolean(DbHelper.KEY_REMINDER_FULL_SCREEN, true)
-                && ReminderAlerts.hasFullScreenPermission(context)) {
+        if (showFullScreen && !pageStarted) {
             builder.setFullScreenIntent(fullPi, true);
         }
         try {

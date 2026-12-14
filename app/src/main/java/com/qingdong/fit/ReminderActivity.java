@@ -74,7 +74,10 @@ public final class ReminderActivity extends Activity {
         TextView dismiss = Ui.text(this, "今天不再提醒", 14, Ui.MUTED, false);
         dismiss.setGravity(Gravity.CENTER);
         dismiss.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        dismiss.setOnClickListener(v -> finish());
+        dismiss.setOnClickListener(v -> {
+            getSystemService(android.app.NotificationManager.class).cancel(1002);
+            finish();
+        });
         root.addView(dismiss);
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Ui.BG);
@@ -93,10 +96,10 @@ public final class ReminderActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
         Ui.applyInsets(frame);
-        if (test) playTestAlert(db);
+        playAlert(db);
     }
 
-    private void playTestAlert(DbHelper db) {
+    private void playAlert(DbHelper db) {
         try {
             if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)) {
                 // Set alarm attributes BEFORE attaching a data source. MediaPlayer.create()
