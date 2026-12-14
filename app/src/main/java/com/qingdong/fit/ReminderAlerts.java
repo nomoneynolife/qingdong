@@ -17,7 +17,7 @@ public final class ReminderAlerts {
         boolean vibrate = db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true);
         boolean fullScreen = db.prefs().getBoolean(DbHelper.KEY_REMINDER_FULL_SCREEN, true);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        NotificationChannel channel = new NotificationChannel(FitApp.CHANNEL_REMINDER,
+        NotificationChannel channel = new NotificationChannel(channelId(context, sound),
                 "每日运动提醒", NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("每日运动提醒；声音、震动与全屏由应用内设置控制");
         channel.setShowBadge(true);
@@ -25,7 +25,7 @@ public final class ReminderAlerts {
         channel.setVibrationPattern(vibrate ? new long[]{0, 350, 180, 350} : null);
         if (sound) {
             channel.setSound(ReminderSounds.uri(context, ReminderSounds.selected(db)),
-                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         } else {
             channel.setSound(null, null);
@@ -37,6 +37,13 @@ public final class ReminderAlerts {
             channel.setImportance(NotificationManager.IMPORTANCE_HIGH);
             manager.createNotificationChannel(channel);
         }
+    }
+
+    public static String channelId(Context context, boolean sound) {
+        DbHelper db = new DbHelper(context);
+        // Android does not allow changing a channel's sound after creation. Including the
+        // selected sound in the ID ensures music switches and alarm-volume migration apply.
+        return "reminder_" + (sound ? ReminderSounds.selected(db) : "silent") + "_alarm_v1";
     }
 
     public static boolean hasFullScreenPermission(Context context) {

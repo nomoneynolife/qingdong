@@ -148,7 +148,7 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.5", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.6", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
     }

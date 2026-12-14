@@ -40,6 +40,7 @@ public final class ReminderActivity extends Activity {
         TextView body = Ui.text(this, test
                 ? "全屏页面已打开\n声音：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)
                         ? ReminderSounds.name(ReminderSounds.selected(db)) : "关")
+                + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true) ? "（使用闹钟音量）" : "")
                 + "\n震动：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true) ? "持续震动" : "关")
                 : "现在出去活动一下吧\n散步、跑步或骑行都可以", 17, Ui.MUTED, false);
         body.setGravity(Gravity.CENTER);

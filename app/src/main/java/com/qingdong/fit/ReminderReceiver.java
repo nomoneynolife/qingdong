@@ -49,18 +49,18 @@ public final class ReminderReceiver extends BroadcastReceiver {
         PendingIntent dismissPi = PendingIntent.getBroadcast(context, 1004, dismiss,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Notification.Builder builder = new Notification.Builder(context, FitApp.CHANNEL_REMINDER)
+        Notification.Builder builder = new Notification.Builder(context,
+                ReminderAlerts.channelId(context, db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)))
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle("今天也动一动")
                 .setContentText("散步、跑步或骑行都可以，完成每日目标更好。")
                 .setStyle(new Notification.BigTextStyle().bigText(
                         "放下手机，出去活动一下吧。散步、跑步或骑行都可以，完成每日目标更好。"))
-                .setCategory(Notification.CATEGORY_REMINDER)
+                .setCategory(Notification.CATEGORY_ALARM)
                 .setAutoCancel(true)
                 .setContentIntent(openPi)
                 .addAction(0, "知道了", dismissPi)
-                .setPriority(Notification.PRIORITY_HIGH)
-                .setDefaults(Notification.DEFAULT_ALL);
+                .setPriority(Notification.PRIORITY_HIGH);
         if (Build.VERSION.SDK_INT >= 34 && db.prefs().getBoolean(DbHelper.KEY_REMINDER_FULL_SCREEN, true)
                 && ReminderAlerts.hasFullScreenPermission(context)) {
             builder.setFullScreenIntent(fullPi, true);
