@@ -1,6 +1,7 @@
 # Gradle
 .gradle/
 **/build/
+gradle/gradle-daemon-jvm.properties
 
 # Local machine configuration
 local.properties

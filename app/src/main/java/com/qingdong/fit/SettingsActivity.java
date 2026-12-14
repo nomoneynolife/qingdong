@@ -73,9 +73,11 @@ public final class SettingsActivity extends Activity {
         batteryStatus = Ui.text(this, batteryText(), 13, Ui.ORANGE, true);
         batteryStatus.setPadding(0, Ui.dp(this, 12), 0, 0);
         surviveCard.addView(batteryStatus);
+        surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button battery = Ui.button(this, "申请忽略电池优化", false);
         battery.setOnClickListener(v -> requestBatteryWhitelist());
         surviveCard.addView(battery);
+        surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button appSettings = Ui.button(this, "打开应用系统设置", false);
         appSettings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName()))));
@@ -86,16 +88,18 @@ public final class SettingsActivity extends Activity {
         dataCard.addView(Ui.text(this, "数据迁移", 17, Ui.TEXT, true));
         dataCard.addView(Ui.spacer(this, 8));
         dataCard.addView(Ui.text(this, "导出包含健康基线、复测数据、运动记录和轨迹。导入会替换当前全部数据。", 13, Ui.MUTED, false));
+        dataCard.addView(Ui.spacer(this, 12));
         android.widget.Button export = Ui.button(this, "导出备份 JSON", true);
         export.setOnClickListener(v -> exportData());
         dataCard.addView(export);
+        dataCard.addView(Ui.spacer(this, 12));
         android.widget.Button importButton = Ui.button(this, "导入备份", false);
         importButton.setOnClickListener(v -> confirmImport());
         dataCard.addView(importButton);
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.0", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.2", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
     }
