@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#07111F</color>
+    <color name="surface">#101E31</color>
+    <color name="surface2">#172A42</color>
+    <color name="mint">#63E6BE</color>
+    <color name="mint_dark">#123F38</color>
+    <color name="text">#F4F8FC</color>
+    <color name="muted">#93A7BD</color>
+    <color name="orange">#FFB86B</color>
+    <color name="red">#FF7A7A</color>
+</resources>

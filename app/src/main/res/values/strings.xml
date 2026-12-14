@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">轻动</string>
+    <string name="notification_channel_workout">运动记录</string>
+    <string name="notification_channel_reminder">每日运动提醒</string>
+</resources>

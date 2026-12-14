@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+**/build/
+
+# Local machine configuration
+local.properties
+
+# Build artifacts
+outputs/
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+captures/
+
+# WorkBuddy project memory
+.workbuddy/
+
+# Native builds
+.cxx/
+.externalNativeBuild/

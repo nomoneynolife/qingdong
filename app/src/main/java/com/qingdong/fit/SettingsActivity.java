@@ -1,0 +1,203 @@
+package com.qingdong.fit;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+public final class SettingsActivity extends Activity {
+    private static final int REQ_EXPORT = 3001;
+    private static final int REQ_IMPORT = 3002;
+    private DbHelper db;
+    private Switch reminder;
+    private TextView reminderTime, dailyGoal, batteryStatus;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        db = new DbHelper(this);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout root = Ui.vertical(this);
+        root.setBackgroundColor(Ui.BG);
+        int p = Ui.dp(this, 22);
+        root.setPadding(p, p, p, p);
+        scroll.addView(root);
+        setContentView(scroll);
+        Ui.applyInsets(scroll);
+
+        root.addView(Ui.text(this, "设置与迁移", 25, Ui.TEXT, true));
+        root.addView(Ui.text(this, "所有数据默认只保存在本机，导出文件请妥善保管。", 13, Ui.MUTED, false));
+        root.addView(Ui.spacer(this, 18));
+
+        LinearLayout remindCard = Ui.card(this);
+        remindCard.addView(Ui.text(this, "每日运动提醒", 17, Ui.TEXT, true));
+        remindCard.addView(Ui.spacer(this, 8));
+        reminder = new Switch(this);
+        reminder.setTextColor(Ui.TEXT);
+        reminder.setText("每天提醒我运动");
+        reminder.setChecked(db.prefs().getBoolean(DbHelper.KEY_REMINDER, true));
+        reminder.setOnCheckedChangeListener((v, checked) -> {
+            db.prefs().edit().putBoolean(DbHelper.KEY_REMINDER, checked).apply();
+            if (checked) ReminderScheduler.scheduleNext(this); else ReminderScheduler.cancel(this);
+        });
+        remindCard.addView(reminder);
+        reminderTime = Ui.text(this, "提醒时间  " + timeString(), 14, Ui.MINT, true);
+        reminderTime.setPadding(0, Ui.dp(this, 14), 0, 0);
+        reminderTime.setOnClickListener(v -> pickTime());
+        remindCard.addView(reminderTime);
+        dailyGoal = Ui.text(this, "每日目标  " + db.prefs().getInt(DbHelper.KEY_DAILY_GOAL, 30) + " 分钟", 14, Ui.MINT, true);
+        dailyGoal.setPadding(0, Ui.dp(this, 12), 0, 0);
+        dailyGoal.setOnClickListener(v -> pickGoal());
+        remindCard.addView(dailyGoal);
+        root.addView(remindCard);
+
+        LinearLayout surviveCard = Ui.card(this);
+        surviveCard.addView(Ui.text(this, "后台记录可靠性", 17, Ui.TEXT, true));
+        surviveCard.addView(Ui.spacer(this, 8));
+        surviveCard.addView(Ui.text(this, "运动中使用前台服务持续记录；系统回收后会尝试恢复。建议关闭电池优化，并在厂商设置中允许自启动和后台定位。", 13, Ui.MUTED, false));
+        batteryStatus = Ui.text(this, batteryText(), 13, Ui.ORANGE, true);
+        batteryStatus.setPadding(0, Ui.dp(this, 12), 0, 0);
+        surviveCard.addView(batteryStatus);
+        android.widget.Button battery = Ui.button(this, "申请忽略电池优化", false);
+        battery.setOnClickListener(v -> requestBatteryWhitelist());
+        surviveCard.addView(battery);
+        android.widget.Button appSettings = Ui.button(this, "打开应用系统设置", false);
+        appSettings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()))));
+        surviveCard.addView(appSettings);
+        root.addView(surviveCard);
+
+        LinearLayout dataCard = Ui.card(this);
+        dataCard.addView(Ui.text(this, "数据迁移", 17, Ui.TEXT, true));
+        dataCard.addView(Ui.spacer(this, 8));
+        dataCard.addView(Ui.text(this, "导出包含健康基线、复测数据、运动记录和轨迹。导入会替换当前全部数据。", 13, Ui.MUTED, false));
+        android.widget.Button export = Ui.button(this, "导出备份 JSON", true);
+        export.setOnClickListener(v -> exportData());
+        dataCard.addView(export);
+        android.widget.Button importButton = Ui.button(this, "导入备份", false);
+        importButton.setOnClickListener(v -> confirmImport());
+        dataCard.addView(importButton);
+        root.addView(dataCard);
+
+        LinearLayout about = Ui.card(this);
+        about.addView(Ui.text(this, "轻动 0.1.0", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
+        root.addView(about);
+    }
+
+    private String timeString() {
+        return String.format(java.util.Locale.CHINA, "%02d:%02d",
+                db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19),
+                db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30));
+    }
+
+    private void pickTime() {
+        int h = db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19);
+        int m = db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30);
+        new TimePickerDialog(this, (view, hour, minute) -> {
+            db.prefs().edit().putInt(DbHelper.KEY_REMINDER_HOUR, hour)
+                    .putInt(DbHelper.KEY_REMINDER_MINUTE, minute).apply();
+            reminderTime.setText("提醒时间  " + String.format(java.util.Locale.CHINA, "%02d:%02d", hour, minute));
+            ReminderScheduler.scheduleNext(this);
+        }, h, m, true).show();
+    }
+
+    private void pickGoal() {
+        String[] items = {"15 分钟", "30 分钟", "45 分钟", "60 分钟", "90 分钟"};
+        int[] values = {15, 30, 45, 60, 90};
+        new AlertDialog.Builder(this).setTitle("每日运动目标")
+                .setItems(items, (dialog, which) -> {
+                    db.prefs().edit().putInt(DbHelper.KEY_DAILY_GOAL, values[which]).apply();
+                    dailyGoal.setText("每日目标  " + values[which] + " 分钟");
+                }).show();
+    }
+
+    private String batteryText() {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        boolean ignored = Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(getPackageName());
+        return ignored ? "当前已在电池优化白名单" : "当前受电池优化限制";
+    }
+
+    private void requestBatteryWhitelist() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }
+    }
+
+    private void exportData() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "轻动备份_" + System.currentTimeMillis() + ".json");
+        startActivityForResult(intent, REQ_EXPORT);
+    }
+
+    private void confirmImport() {
+        new AlertDialog.Builder(this)
+                .setTitle("替换当前数据？")
+                .setMessage("导入会删除当前全部运动、轨迹和健康数据。建议先导出备份。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("选择备份文件", (d, w) -> {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    startActivityForResult(intent, REQ_IMPORT);
+                }).show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_EXPORT) {
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os == null) throw new Exception("无法写入");
+                os.write(db.exportJson().getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                Toast.makeText(this, "备份已导出", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_IMPORT) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is == null) throw new Exception("无法读取");
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = is.read(buffer)) != -1) bos.write(buffer, 0, n);
+                db.importJson(bos.toString(StandardCharsets.UTF_8.name()));
+                ReminderScheduler.scheduleNext(this);
+                Toast.makeText(this, "导入成功", Toast.LENGTH_SHORT).show();
+                setResult(RESULT_OK);
+                finish();
+            } catch (Exception e) {
+                Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (batteryStatus != null) batteryStatus.setText(batteryText());
+    }
+}
