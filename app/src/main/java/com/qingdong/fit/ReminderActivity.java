@@ -9,6 +9,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.content.res.AssetFileDescriptor;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -82,15 +83,21 @@ public final class ReminderActivity extends Activity {
     private void playTestAlert(DbHelper db) {
         try {
             if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)) {
-                player = MediaPlayer.create(this, ReminderSounds.rawRes(ReminderSounds.selected(db)));
-                if (player != null) {
-                    player.setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                    player.setLooping(true);
-                    player.setVolume(1.0f, 1.0f);
-                    player.start();
+                // Set alarm attributes BEFORE attaching a data source. MediaPlayer.create()
+                // first creates a default (media) player; on some vivo systems that initial
+                // routing keeps the player muted when media volume is muted.
+                player = new MediaPlayer();
+                player.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                try (AssetFileDescriptor fd = getResources().openRawResourceFd(
+                        ReminderSounds.rawRes(ReminderSounds.selected(db)))) {
+                    player.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
                 }
+                player.setLooping(true);
+                player.setVolume(1.0f, 1.0f);
+                player.prepare();
+                player.start();
             }
             if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true)) {
                 vibrator = getSystemService(Vibrator.class);
