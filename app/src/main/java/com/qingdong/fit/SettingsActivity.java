@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -32,6 +33,8 @@ public final class SettingsActivity extends Activity {
     private Switch reminder;
     private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
+    private LinearLayout reminderDetails;
+    private android.widget.Button reminderDetailsButton;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -62,29 +65,41 @@ public final class SettingsActivity extends Activity {
             if (checked) ReminderScheduler.scheduleNext(this); else ReminderScheduler.cancel(this);
         });
         remindCard.addView(reminder);
-        remindCard.addView(Ui.text(this, "提醒方式", 13, Ui.MUTED, true));
-        remindCard.addView(Ui.spacer(this, 8));
+        reminderDetailsButton = Ui.button(this, "提醒方式与测试（展开）", false);
+        reminderDetailsButton.setOnClickListener(v -> {
+            boolean show = reminderDetails.getVisibility() != View.VISIBLE;
+            reminderDetails.setVisibility(show ? View.VISIBLE : View.GONE);
+            reminderDetailsButton.setText(show ? "提醒方式与测试（收起）" : "提醒方式与测试（展开）");
+        });
+        remindCard.addView(Ui.spacer(this, 10));
+        remindCard.addView(reminderDetailsButton);
+        reminderDetails = Ui.vertical(this);
+        reminderDetails.setVisibility(View.GONE);
+        reminderDetails.addView(Ui.text(this, "提醒方式", 13, Ui.MUTED, true));
+        reminderDetails.addView(Ui.spacer(this, 8));
         fullScreenSwitch = reminderSwitch("全屏提醒（锁屏时也可显示）", DbHelper.KEY_REMINDER_FULL_SCREEN, true);
         soundSwitch = reminderSwitch("提醒声音", DbHelper.KEY_REMINDER_SOUND, true);
         vibrateSwitch = reminderSwitch("提醒震动", DbHelper.KEY_REMINDER_VIBRATE, true);
-        remindCard.addView(fullScreenSwitch);
-        remindCard.addView(soundSwitch);
-        remindCard.addView(vibrateSwitch);
+        reminderDetails.addView(fullScreenSwitch);
+        reminderDetails.addView(soundSwitch);
+        reminderDetails.addView(vibrateSwitch);
         reminderStatus = Ui.text(this, "", 12, Ui.ORANGE, false);
-        remindCard.addView(reminderStatus);
+        reminderDetails.addView(reminderStatus);
         android.widget.Button permissions = Ui.button(this, "检查提醒权限", false);
         permissions.setOnClickListener(v -> openReminderPermissions());
-        remindCard.addView(Ui.spacer(this, 12));
-        remindCard.addView(permissions);
-        remindCard.addView(Ui.spacer(this, 12));
+        reminderDetails.addView(Ui.spacer(this, 12));
+        reminderDetails.addView(permissions);
+        reminderDetails.addView(Ui.spacer(this, 12));
         android.widget.Button test = Ui.button(this, "立即测试提醒", false);
         test.setOnClickListener(v -> {
             ReminderAlerts.syncChannel(this);
-            Intent intent = new Intent(this, ReminderReceiver.class);
-            intent.setAction(ReminderReceiver.ACTION_TEST_REMINDER);
-            sendBroadcast(intent);
+            Intent intent = new Intent(this, ReminderActivity.class);
+            intent.putExtra(ReminderActivity.EXTRA_TEST, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
         });
-        remindCard.addView(test);
+        reminderDetails.addView(test);
+        remindCard.addView(reminderDetails);
         reminderTime = Ui.text(this, "提醒时间  " + timeString(), 14, Ui.MINT, true);
         reminderTime.setPadding(0, Ui.dp(this, 14), 0, 0);
         reminderTime.setOnClickListener(v -> pickTime());
@@ -128,7 +143,7 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.3", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.4", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
     }

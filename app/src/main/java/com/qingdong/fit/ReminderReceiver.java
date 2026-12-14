@@ -21,6 +21,19 @@ public final class ReminderReceiver extends BroadcastReceiver {
         boolean snooze = intent != null && intent.getBooleanExtra("snooze", false);
         boolean test = intent != null && ACTION_TEST_REMINDER.equals(intent.getAction()) && !snooze;
         if (!test && !db.prefs().getBoolean(DbHelper.KEY_REMINDER, true)) return;
+        if (test) {
+            // A direct test must work even when Android declines to show a full-screen
+            // notification while the screen is already on.
+            Intent testPage = new Intent(context, ReminderActivity.class);
+            testPage.putExtra(ReminderActivity.EXTRA_TEST, true);
+            testPage.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            try {
+                context.startActivity(testPage);
+            } catch (Exception ignored) {
+                // Background activity restrictions can still apply outside the app.
+            }
+            return;
+        }
 
         ReminderAlerts.syncChannel(context);
         Intent open = new Intent(context, MainActivity.class);
@@ -38,7 +51,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
         Notification.Builder builder = new Notification.Builder(context, FitApp.CHANNEL_REMINDER)
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle(test ? "提醒测试：今天也动一动" : "今天也动一动")
+                .setContentTitle("今天也动一动")
                 .setContentText("散步、跑步或骑行都可以，完成每日目标更好。")
                 .setStyle(new Notification.BigTextStyle().bigText(
                         "放下手机，出去活动一下吧。散步、跑步或骑行都可以，完成每日目标更好。"))
@@ -58,6 +71,6 @@ public final class ReminderReceiver extends BroadcastReceiver {
         } catch (SecurityException ignored) {
             // The user can revoke notification permission at any time.
         }
-        if (!test) ReminderScheduler.scheduleNext(context);
+        ReminderScheduler.scheduleNext(context);
     }
 }

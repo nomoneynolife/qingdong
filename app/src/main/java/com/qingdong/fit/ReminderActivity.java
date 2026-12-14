@@ -5,6 +5,14 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.media.AudioAttributes;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -12,8 +20,18 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class ReminderActivity extends Activity {
+    public static final String EXTRA_TEST = "test_reminder";
+    private Ringtone ringtone;
+    private Vibrator vibrator;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable stopAlert = () -> {
+        if (ringtone != null) ringtone.stop();
+        if (vibrator != null) vibrator.cancel();
+    };
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        boolean test = getIntent().getBooleanExtra(EXTRA_TEST, false);
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -23,11 +41,15 @@ public final class ReminderActivity extends Activity {
         root.setBackgroundColor(Ui.BG);
         int p = Ui.dp(this, 28);
         root.setPadding(p, p, p, p);
-        TextView title = Ui.text(this, "今天也动一动", 30, Ui.TEXT, true);
+        TextView title = Ui.text(this, test ? "提醒测试" : "今天也动一动", 30, Ui.TEXT, true);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
         root.addView(Ui.spacer(this, 14));
-        TextView body = Ui.text(this, "现在出去活动一下吧\n散步、跑步或骑行都可以", 17, Ui.MUTED, false);
+        DbHelper db = new DbHelper(this);
+        TextView body = Ui.text(this, test
+                ? "全屏页面已打开\n声音：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true) ? "开" : "关")
+                + " · 震动：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true) ? "开" : "关")
+                : "现在出去活动一下吧\n散步、跑步或骑行都可以", 17, Ui.MUTED, false);
         body.setGravity(Gravity.CENTER);
         root.addView(body);
         root.addView(Ui.spacer(this, 30));
@@ -61,5 +83,37 @@ public final class ReminderActivity extends Activity {
         root.addView(dismiss);
         setContentView(root);
         Ui.applyInsets(root);
+        if (test) playTestAlert(db);
+    }
+
+    private void playTestAlert(DbHelper db) {
+        try {
+            if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)) {
+                ringtone = RingtoneManager.getRingtone(this,
+                        Settings.System.DEFAULT_RINGTONE_URI);
+                if (ringtone != null) {
+                    ringtone.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    ringtone.play();
+                }
+            }
+            if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true)) {
+                vibrator = getSystemService(Vibrator.class);
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(
+                            new long[]{0, 350, 180, 350, 180, 600}, -1));
+                }
+            }
+        } catch (SecurityException ignored) {
+            // The switches still show the configured state if the OS blocks playback.
+        }
+        handler.postDelayed(stopAlert, 2200);
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(stopAlert);
+        stopAlert.run();
+        super.onDestroy();
     }
 }
