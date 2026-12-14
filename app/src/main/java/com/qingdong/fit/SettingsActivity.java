@@ -29,9 +29,11 @@ public final class SettingsActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 3003;
     private static final int REQ_EXACT_ALARM = 3004;
     private static final int REQ_FULL_SCREEN = 3005;
+    private static final int REQ_CUSTOM_AUDIO = 3006;
+    private static final int REQ_CUSTOM_BACKGROUND = 3007;
     private DbHelper db;
     private Switch reminder;
-    private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus, reminderMusic;
+    private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus, reminderMusic, reminderBackground;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
     private LinearLayout reminderDetails;
     private android.widget.Button reminderDetailsButton;
@@ -83,11 +85,15 @@ public final class SettingsActivity extends Activity {
         reminderDetails.addView(fullScreenSwitch);
         reminderDetails.addView(soundSwitch);
         reminderDetails.addView(vibrateSwitch);
-        reminderMusic = Ui.text(this, "提醒音乐  " + ReminderSounds.name(ReminderSounds.selected(db)) + "  ›",
+        reminderMusic = Ui.text(this, "提醒音乐  " + ReminderSounds.name(db, ReminderSounds.selected(db)) + "  ›",
                 14, Ui.MINT, true);
         reminderMusic.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         reminderMusic.setOnClickListener(v -> pickReminderSound());
         reminderDetails.addView(reminderMusic);
+        reminderBackground = Ui.text(this, "测试背景  " + backgroundName() + "  ›", 14, Ui.MINT, true);
+        reminderBackground.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
+        reminderBackground.setOnClickListener(v -> pickReminderBackground());
+        reminderDetails.addView(reminderBackground);
         reminderStatus = Ui.text(this, "", 12, Ui.ORANGE, false);
         reminderDetails.addView(reminderStatus);
         android.widget.Button permissions = Ui.button(this, "检查提醒权限", false);
@@ -148,7 +154,7 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.7", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.8", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
     }
@@ -168,18 +174,76 @@ public final class SettingsActivity extends Activity {
 
     private void pickReminderSound() {
         String selected = ReminderSounds.selected(db);
+        boolean hasCustom = ReminderMedia.exists(db, DbHelper.KEY_REMINDER_CUSTOM_AUDIO_PATH);
+        String[] items = {
+                ReminderSounds.NAMES[0], ReminderSounds.NAMES[1], ReminderSounds.NAMES[2],
+                hasCustom ? ReminderSounds.name(db, ReminderSounds.CUSTOM) : "自定义音频（未选择）",
+                "从设备选择音频…"
+        };
         int checked = 0;
         for (int i = 0; i < ReminderSounds.KEYS.length; i++) {
             if (ReminderSounds.KEYS[i].equals(selected)) checked = i;
         }
         new AlertDialog.Builder(this).setTitle("选择提醒音乐")
-                .setSingleChoiceItems(ReminderSounds.NAMES, checked, (dialog, which) -> {
-                    db.prefs().edit().putString(DbHelper.KEY_REMINDER_SOUND_NAME,
-                            ReminderSounds.KEYS[which]).apply();
-                    reminderMusic.setText("提醒音乐  " + ReminderSounds.NAMES[which] + "  ›");
-                    ReminderAlerts.syncChannel(this);
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    if (which == 4) {
+                        openCustomAudioPicker();
+                    } else if (which == 3) {
+                        if (hasCustom) selectCustomAudio();
+                        else openCustomAudioPicker();
+                    } else {
+                        db.prefs().edit().putString(DbHelper.KEY_REMINDER_SOUND_NAME,
+                                ReminderSounds.KEYS[which]).apply();
+                        refreshMediaLabels();
+                        ReminderAlerts.syncChannel(this);
+                    }
                     dialog.dismiss();
                 }).setNegativeButton("取消", null).show();
+    }
+
+    private void openCustomAudioPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*"});
+        startActivityForResult(intent, REQ_CUSTOM_AUDIO);
+    }
+
+    private void selectCustomAudio() {
+        db.prefs().edit().putString(DbHelper.KEY_REMINDER_SOUND_NAME, ReminderSounds.CUSTOM).apply();
+        refreshMediaLabels();
+        ReminderAlerts.syncChannel(this);
+        Toast.makeText(this, "已使用自定义提醒音频", Toast.LENGTH_SHORT).show();
+    }
+
+    private void pickReminderBackground() {
+        String[] items = {"默认减肥动态 GIF", "从设备选择图片或 GIF…"};
+        new AlertDialog.Builder(this).setTitle("提醒测试背景")
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        db.prefs().edit().remove(DbHelper.KEY_REMINDER_BACKGROUND_PATH)
+                                .remove(DbHelper.KEY_REMINDER_BACKGROUND_NAME).apply();
+                        refreshMediaLabels();
+                    } else {
+                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("image/*");
+                        startActivityForResult(intent, REQ_CUSTOM_BACKGROUND);
+                    }
+                    dialog.dismiss();
+                }).show();
+    }
+
+    private String backgroundName() {
+        String path = db.prefs().getString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, "");
+        if (path.isEmpty() || !new java.io.File(path).isFile()) return "默认减肥动态 GIF";
+        String name = db.prefs().getString(DbHelper.KEY_REMINDER_BACKGROUND_NAME, "本机图片");
+        return name.isEmpty() ? "本机图片" : name;
+    }
+
+    private void refreshMediaLabels() {
+        reminderMusic.setText("提醒音乐  " + ReminderSounds.name(db, ReminderSounds.selected(db)) + "  ›");
+        reminderBackground.setText("测试背景  " + backgroundName() + "  ›");
     }
 
     private void openReminderPermissions() {
@@ -306,6 +370,38 @@ public final class SettingsActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (requestCode == REQ_CUSTOM_AUDIO) {
+            try {
+                String name = queryDisplayName(uri);
+                java.io.File file = ReminderMedia.copyToPrivate(this, uri, "audio", ReminderMedia.MAX_AUDIO);
+                try {
+                    getContentResolver().takePersistableUriPermission(uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {
+                    // The private copy still powers the in-app test if persistence is unavailable.
+                }
+                db.prefs().edit().putString(DbHelper.KEY_REMINDER_CUSTOM_AUDIO_URI, uri.toString())
+                        .putString(DbHelper.KEY_REMINDER_CUSTOM_AUDIO_PATH, file.getAbsolutePath())
+                        .putString(DbHelper.KEY_REMINDER_CUSTOM_AUDIO_NAME, name).apply();
+                selectCustomAudio();
+            } catch (Exception e) {
+                Toast.makeText(this, "音频导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (requestCode == REQ_CUSTOM_BACKGROUND) {
+            try {
+                String name = queryDisplayName(uri);
+                java.io.File file = ReminderMedia.copyToPrivate(this, uri, "background", ReminderMedia.MAX_IMAGE);
+                db.prefs().edit().putString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, file.getAbsolutePath())
+                        .putString(DbHelper.KEY_REMINDER_BACKGROUND_NAME, name).apply();
+                refreshMediaLabels();
+                Toast.makeText(this, "测试背景已更新", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "背景导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode == REQ_EXPORT) {
             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
                 if (os == null) throw new Exception("无法写入");
@@ -331,6 +427,18 @@ public final class SettingsActivity extends Activity {
                 Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         }
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int index = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (index >= 0 && !c.isNull(index)) return c.getString(index);
+            }
+        } catch (Exception ignored) {
+        }
+        return "自定义文件";
     }
 
     @Override protected void onResume() {

@@ -11,6 +11,7 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.content.res.AssetFileDescriptor;
 import android.view.Gravity;
+import android.widget.FrameLayout;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -28,19 +29,19 @@ public final class ReminderActivity extends Activity {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
         }
+        DbHelper db = new DbHelper(this);
         LinearLayout root = Ui.vertical(this);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackgroundColor(test ? 0xC6101820 : Ui.BG);
         int p = Ui.dp(this, 28);
         root.setPadding(p, p, p, p);
         TextView title = Ui.text(this, test ? "提醒测试" : "今天也动一动", 30, Ui.TEXT, true);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
         root.addView(Ui.spacer(this, 14));
-        DbHelper db = new DbHelper(this);
         TextView body = Ui.text(this, test
                 ? "全屏页面已打开\n声音：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)
-                        ? ReminderSounds.name(ReminderSounds.selected(db)) : "关")
+                        ? ReminderSounds.name(db, ReminderSounds.selected(db)) : "关")
                 + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true) ? "（使用闹钟音量）" : "")
                 + "\n震动：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true) ? "持续震动" : "关")
                 : "现在出去活动一下吧\n散步、跑步或骑行都可以", 17, Ui.MUTED, false);
@@ -75,8 +76,23 @@ public final class ReminderActivity extends Activity {
         dismiss.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         dismiss.setOnClickListener(v -> finish());
         root.addView(dismiss);
-        setContentView(root);
-        Ui.applyInsets(root);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Ui.BG);
+        if (test) {
+            ReminderBackgroundView background = new ReminderBackgroundView(this);
+            String customBackground = db.prefs().getString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, "");
+            if (customBackground.isEmpty() || !new java.io.File(customBackground).isFile()) {
+                background.showDefault();
+            } else {
+                background.showFile(customBackground);
+            }
+            frame.addView(background, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        frame.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
+        Ui.applyInsets(frame);
         if (test) playTestAlert(db);
     }
 
@@ -90,9 +106,14 @@ public final class ReminderActivity extends Activity {
                 player.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                try (AssetFileDescriptor fd = getResources().openRawResourceFd(
-                        ReminderSounds.rawRes(ReminderSounds.selected(db)))) {
-                    player.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+                String selectedSound = ReminderSounds.selected(db);
+                if (ReminderSounds.CUSTOM.equals(selectedSound)) {
+                    player.setDataSource(db.prefs().getString(DbHelper.KEY_REMINDER_CUSTOM_AUDIO_PATH, ""));
+                } else {
+                    try (AssetFileDescriptor fd = getResources().openRawResourceFd(
+                            ReminderSounds.rawRes(selectedSound))) {
+                        player.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+                    }
                 }
                 player.setLooping(true);
                 player.setVolume(1.0f, 1.0f);

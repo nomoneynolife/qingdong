@@ -24,7 +24,7 @@ public final class ReminderAlerts {
         channel.enableVibration(vibrate);
         channel.setVibrationPattern(vibrate ? new long[]{0, 350, 180, 350} : null);
         if (sound) {
-            channel.setSound(ReminderSounds.uri(context, ReminderSounds.selected(db)),
+            channel.setSound(ReminderSounds.uri(context, db, ReminderSounds.selected(db)),
                     new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         } else {
@@ -43,7 +43,12 @@ public final class ReminderAlerts {
         DbHelper db = new DbHelper(context);
         // Android does not allow changing a channel's sound after creation. Including the
         // selected sound in the ID ensures music switches and alarm-volume migration apply.
-        return "reminder_" + (sound ? ReminderSounds.selected(db) : "silent") + "_alarm_v1";
+        String selected = sound ? ReminderSounds.selected(db) : "silent";
+        if (ReminderSounds.CUSTOM.equals(selected)) {
+            selected += "_" + Integer.toHexString(db.prefs().getString(
+                    DbHelper.KEY_REMINDER_CUSTOM_AUDIO_PATH, "").hashCode());
+        }
+        return "reminder_" + selected + "_alarm_v1";
     }
 
     public static boolean hasFullScreenPermission(Context context) {

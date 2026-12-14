@@ -27,6 +27,11 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_REMINDER_SOUND = "reminder_sound";
     public static final String KEY_REMINDER_VIBRATE = "reminder_vibrate";
     public static final String KEY_REMINDER_SOUND_NAME = "reminder_sound_name";
+    public static final String KEY_REMINDER_CUSTOM_AUDIO_URI = "reminder_custom_audio_uri";
+    public static final String KEY_REMINDER_CUSTOM_AUDIO_PATH = "reminder_custom_audio_path";
+    public static final String KEY_REMINDER_CUSTOM_AUDIO_NAME = "reminder_custom_audio_name";
+    public static final String KEY_REMINDER_BACKGROUND_PATH = "reminder_background_path";
+    public static final String KEY_REMINDER_BACKGROUND_NAME = "reminder_background_name";
     public static final String KEY_REMINDER_NEXT_AT = "reminder_next_at";
     public static final String KEY_DAILY_GOAL = "daily_goal_minutes";
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
