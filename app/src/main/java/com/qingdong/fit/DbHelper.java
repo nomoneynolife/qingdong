@@ -26,6 +26,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_REMINDER_FULL_SCREEN = "reminder_full_screen";
     public static final String KEY_REMINDER_SOUND = "reminder_sound";
     public static final String KEY_REMINDER_VIBRATE = "reminder_vibrate";
+    public static final String KEY_REMINDER_SOUND_NAME = "reminder_sound_name";
     public static final String KEY_REMINDER_NEXT_AT = "reminder_next_at";
     public static final String KEY_DAILY_GOAL = "daily_goal_minutes";
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
@@ -333,6 +334,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         settings.put("reminderFullScreen", sp.getBoolean(KEY_REMINDER_FULL_SCREEN, true));
         settings.put("reminderSound", sp.getBoolean(KEY_REMINDER_SOUND, true));
         settings.put("reminderVibrate", sp.getBoolean(KEY_REMINDER_VIBRATE, true));
+        settings.put("reminderSoundName", sp.getString(KEY_REMINDER_SOUND_NAME, ReminderSounds.GENTLE));
         settings.put("dailyGoalMinutes", sp.getInt(KEY_DAILY_GOAL, 30));
         root.put("settings", settings);
 
@@ -477,6 +479,7 @@ public final class DbHelper extends SQLiteOpenHelper {
                         .putBoolean(KEY_REMINDER_FULL_SCREEN, settings.optBoolean("reminderFullScreen", true))
                         .putBoolean(KEY_REMINDER_SOUND, settings.optBoolean("reminderSound", true))
                         .putBoolean(KEY_REMINDER_VIBRATE, settings.optBoolean("reminderVibrate", true))
+                        .putString(KEY_REMINDER_SOUND_NAME, settings.optString("reminderSoundName", ReminderSounds.GENTLE))
                         .putInt(KEY_DAILY_GOAL, settings.optInt("dailyGoalMinutes", 30))
                         .apply();
             }

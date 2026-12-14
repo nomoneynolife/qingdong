@@ -31,7 +31,7 @@ public final class SettingsActivity extends Activity {
     private static final int REQ_FULL_SCREEN = 3005;
     private DbHelper db;
     private Switch reminder;
-    private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus;
+    private TextView reminderTime, dailyGoal, batteryStatus, reminderStatus, reminderMusic;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
     private LinearLayout reminderDetails;
     private android.widget.Button reminderDetailsButton;
@@ -65,11 +65,11 @@ public final class SettingsActivity extends Activity {
             if (checked) ReminderScheduler.scheduleNext(this); else ReminderScheduler.cancel(this);
         });
         remindCard.addView(reminder);
-        reminderDetailsButton = Ui.button(this, "提醒方式与测试（展开）", false);
+        reminderDetailsButton = Ui.button(this, "提醒方式  ▼", false);
         reminderDetailsButton.setOnClickListener(v -> {
             boolean show = reminderDetails.getVisibility() != View.VISIBLE;
             reminderDetails.setVisibility(show ? View.VISIBLE : View.GONE);
-            reminderDetailsButton.setText(show ? "提醒方式与测试（收起）" : "提醒方式与测试（展开）");
+            reminderDetailsButton.setText(show ? "提醒方式  ▲" : "提醒方式  ▼");
         });
         remindCard.addView(Ui.spacer(this, 10));
         remindCard.addView(reminderDetailsButton);
@@ -83,6 +83,11 @@ public final class SettingsActivity extends Activity {
         reminderDetails.addView(fullScreenSwitch);
         reminderDetails.addView(soundSwitch);
         reminderDetails.addView(vibrateSwitch);
+        reminderMusic = Ui.text(this, "提醒音乐  " + ReminderSounds.name(ReminderSounds.selected(db)) + "  ›",
+                14, Ui.MINT, true);
+        reminderMusic.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
+        reminderMusic.setOnClickListener(v -> pickReminderSound());
+        reminderDetails.addView(reminderMusic);
         reminderStatus = Ui.text(this, "", 12, Ui.ORANGE, false);
         reminderDetails.addView(reminderStatus);
         android.widget.Button permissions = Ui.button(this, "检查提醒权限", false);
@@ -143,7 +148,7 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.4", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 0.1.5", 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
     }
@@ -159,6 +164,22 @@ public final class SettingsActivity extends Activity {
             updateReminderStatus();
         });
         return view;
+    }
+
+    private void pickReminderSound() {
+        String selected = ReminderSounds.selected(db);
+        int checked = 0;
+        for (int i = 0; i < ReminderSounds.KEYS.length; i++) {
+            if (ReminderSounds.KEYS[i].equals(selected)) checked = i;
+        }
+        new AlertDialog.Builder(this).setTitle("选择提醒音乐")
+                .setSingleChoiceItems(ReminderSounds.NAMES, checked, (dialog, which) -> {
+                    db.prefs().edit().putString(DbHelper.KEY_REMINDER_SOUND_NAME,
+                            ReminderSounds.KEYS[which]).apply();
+                    reminderMusic.setText("提醒音乐  " + ReminderSounds.NAMES[which] + "  ›");
+                    ReminderAlerts.syncChannel(this);
+                    dialog.dismiss();
+                }).setNegativeButton("取消", null).show();
     }
 
     private void openReminderPermissions() {

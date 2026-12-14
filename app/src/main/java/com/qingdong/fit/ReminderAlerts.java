@@ -6,7 +6,6 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
-import android.provider.Settings;
 
 public final class ReminderAlerts {
     private ReminderAlerts() {}
@@ -25,7 +24,7 @@ public final class ReminderAlerts {
         channel.enableVibration(vibrate);
         channel.setVibrationPattern(vibrate ? new long[]{0, 350, 180, 350} : null);
         if (sound) {
-            channel.setSound(Settings.System.DEFAULT_RINGTONE_URI,
+            channel.setSound(ReminderSounds.uri(context, ReminderSounds.selected(db)),
                     new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         } else {

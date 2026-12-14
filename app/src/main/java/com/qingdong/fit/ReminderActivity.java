@@ -5,14 +5,10 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.media.AudioAttributes;
-import android.media.Ringtone;
-import android.media.RingtoneManager;
-import android.provider.Settings;
+import android.media.MediaPlayer;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -21,13 +17,8 @@ import android.widget.TextView;
 
 public final class ReminderActivity extends Activity {
     public static final String EXTRA_TEST = "test_reminder";
-    private Ringtone ringtone;
+    private MediaPlayer player;
     private Vibrator vibrator;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable stopAlert = () -> {
-        if (ringtone != null) ringtone.stop();
-        if (vibrator != null) vibrator.cancel();
-    };
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -47,8 +38,9 @@ public final class ReminderActivity extends Activity {
         root.addView(Ui.spacer(this, 14));
         DbHelper db = new DbHelper(this);
         TextView body = Ui.text(this, test
-                ? "全屏页面已打开\n声音：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true) ? "开" : "关")
-                + " · 震动：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true) ? "开" : "关")
+                ? "全屏页面已打开\n声音：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)
+                        ? ReminderSounds.name(ReminderSounds.selected(db)) : "关")
+                + "\n震动：" + (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true) ? "持续震动" : "关")
                 : "现在出去活动一下吧\n散步、跑步或骑行都可以", 17, Ui.MUTED, false);
         body.setGravity(Gravity.CENTER);
         root.addView(body);
@@ -89,31 +81,35 @@ public final class ReminderActivity extends Activity {
     private void playTestAlert(DbHelper db) {
         try {
             if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_SOUND, true)) {
-                ringtone = RingtoneManager.getRingtone(this,
-                        Settings.System.DEFAULT_RINGTONE_URI);
-                if (ringtone != null) {
-                    ringtone.setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                player = MediaPlayer.create(this, ReminderSounds.rawRes(ReminderSounds.selected(db)));
+                if (player != null) {
+                    player.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                    ringtone.play();
+                    player.setLooping(true);
+                    player.setVolume(1.0f, 1.0f);
+                    player.start();
                 }
             }
             if (db.prefs().getBoolean(DbHelper.KEY_REMINDER_VIBRATE, true)) {
                 vibrator = getSystemService(Vibrator.class);
                 if (vibrator != null && vibrator.hasVibrator()) {
                     vibrator.vibrate(VibrationEffect.createWaveform(
-                            new long[]{0, 350, 180, 350, 180, 600}, -1));
+                            new long[]{0, 450, 250}, 0));
                 }
             }
-        } catch (SecurityException ignored) {
-            // The switches still show the configured state if the OS blocks playback.
+        } catch (Exception ignored) {
+            // Keep the visual reminder usable if the OS blocks audio or vibration.
         }
-        handler.postDelayed(stopAlert, 2200);
     }
 
     @Override protected void onDestroy() {
-        handler.removeCallbacks(stopAlert);
-        stopAlert.run();
+        if (player != null) {
+            player.stop();
+            player.release();
+            player = null;
+        }
+        if (vibrator != null) vibrator.cancel();
         super.onDestroy();
     }
 }
