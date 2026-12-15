@@ -91,7 +91,7 @@ public final class SettingsActivity extends Activity {
         reminderMusic.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         reminderMusic.setOnClickListener(v -> pickReminderSound());
         reminderDetails.addView(reminderMusic);
-        reminderBackground = Ui.text(this, "测试背景  " + backgroundName() + "  ›", 14, Ui.MINT, true);
+        reminderBackground = Ui.text(this, "提醒背景  " + backgroundName() + "  ›", 14, Ui.MINT, true);
         reminderBackground.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         reminderBackground.setOnClickListener(v -> pickReminderBackground());
         reminderDetails.addView(reminderBackground);
@@ -269,7 +269,7 @@ public final class SettingsActivity extends Activity {
 
     private void pickReminderBackground() {
         String[] items = {"默认减肥动态 GIF", "从设备选择图片或 GIF…"};
-        new AlertDialog.Builder(this).setTitle("提醒测试背景")
+        new AlertDialog.Builder(this).setTitle("提醒背景")
                 .setItems(items, (dialog, which) -> {
                     if (which == 0) {
                         db.prefs().edit().remove(DbHelper.KEY_REMINDER_BACKGROUND_PATH)
@@ -294,7 +294,7 @@ public final class SettingsActivity extends Activity {
 
     private void refreshMediaLabels() {
         reminderMusic.setText("提醒音乐  " + ReminderSounds.name(db, ReminderSounds.selected(db)) + "  ›");
-        reminderBackground.setText("测试背景  " + backgroundName() + "  ›");
+        reminderBackground.setText("提醒背景  " + backgroundName() + "  ›");
     }
 
     private void openReminderPermissions() {
@@ -538,7 +538,7 @@ public final class SettingsActivity extends Activity {
                 db.prefs().edit().putString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, file.getAbsolutePath())
                         .putString(DbHelper.KEY_REMINDER_BACKGROUND_NAME, name).apply();
                 refreshMediaLabels();
-                Toast.makeText(this, "测试背景已更新", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "提醒背景已更新", Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
                 Toast.makeText(this, "背景导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
             }

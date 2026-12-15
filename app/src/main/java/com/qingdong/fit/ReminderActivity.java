@@ -32,7 +32,8 @@ public final class ReminderActivity extends Activity {
         DbHelper db = new DbHelper(this);
         LinearLayout root = Ui.vertical(this);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(test ? 0xC6101820 : Ui.BG);
+        // 半透明遮罩：既保证文字可读，又能透出底层提醒背景（正式提醒与测试提醒一致）。
+        root.setBackgroundColor(0xC6101820);
         int p = Ui.dp(this, 28);
         root.setPadding(p, p, p, p);
         TextView title = Ui.text(this, test ? "提醒测试" : "今天也动一动", 30, Ui.TEXT, true);
@@ -98,17 +99,17 @@ public final class ReminderActivity extends Activity {
         }
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Ui.BG);
-        if (test) {
-            ReminderBackgroundView background = new ReminderBackgroundView(this);
-            String customBackground = db.prefs().getString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, "");
-            if (customBackground.isEmpty() || !new java.io.File(customBackground).isFile()) {
-                background.showDefault();
-            } else {
-                background.showFile(customBackground);
-            }
-            frame.addView(background, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 背景对正式提醒与测试提醒一视同仁：原先只在 test 分支添加，导致锁屏弹出的
+        // 全屏正式提醒没有背景图，只有测试页有。
+        ReminderBackgroundView background = new ReminderBackgroundView(this);
+        String customBackground = db.prefs().getString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, "");
+        if (customBackground.isEmpty() || !new java.io.File(customBackground).isFile()) {
+            background.showDefault();
+        } else {
+            background.showFile(customBackground);
         }
+        frame.addView(background, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
