@@ -34,7 +34,7 @@ public final class SettingsActivity extends Activity {
     private DbHelper db;
     private Switch reminder;
     private TextView reminderTime, dailyGoal, batteryStatus, fullScreenStatus, autoStartStatus,
-            popupStatus, reminderStatus, reminderMusic, reminderBackground;
+            popupStatus, overlayStatus, reminderStatus, reminderMusic, reminderBackground;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
     private LinearLayout reminderDetails;
     private android.widget.Button reminderDetailsButton;
@@ -141,6 +141,10 @@ public final class SettingsActivity extends Activity {
         popupStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
         popupStatus.setOnClickListener(v -> openAppSettings("请在应用信息或权限管理中允许“后台弹出界面”。"));
         surviveCard.addView(popupStatus);
+        overlayStatus = Ui.text(this, overlayText(), 13, Ui.MINT, true);
+        overlayStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
+        overlayStatus.setOnClickListener(v -> openOverlaySettings());
+        surviveCard.addView(overlayStatus);
         surviveCard.addView(Ui.text(this, "自启动和后台弹出界面没有跨厂商统一读取接口，请以系统设置中的实际开关为准。", 12, Ui.MUTED, false));
         surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button battery = Ui.button(this, "申请忽略电池优化", false);
@@ -318,6 +322,10 @@ public final class SettingsActivity extends Activity {
             }
             return;
         }
+        // 悬浮窗权限能显著提升后台弹出提醒页的成功率，但属于可选增强，不阻断后续校准。
+        if (!Settings.canDrawOverlays(this)) {
+            openOverlaySettings();
+        }
         ReminderScheduler.scheduleNext(this);
         updateReminderStatus();
         Toast.makeText(this, "提醒权限正常，已重新校准下一次提醒", Toast.LENGTH_SHORT).show();
@@ -430,6 +438,21 @@ public final class SettingsActivity extends Activity {
             }
         }
         openAppSettings("请在通知管理中允许“全屏通知”。");
+    }
+
+    private String overlayText() {
+        boolean granted = Settings.canDrawOverlays(this);
+        return granted ? "悬浮窗（后台弹出）：已开启（弹窗更可靠）"
+                : "悬浮窗（后台弹出）：未开启，点击去授权  ›";
+    }
+
+    private void openOverlaySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) {
+            openAppSettings("请在应用信息中找到“悬浮窗”或“显示在其他应用上层”并允许。");
+        }
     }
 
     private void openAppSettings(String message) {
@@ -564,6 +587,7 @@ public final class SettingsActivity extends Activity {
         super.onResume();
         if (batteryStatus != null) batteryStatus.setText(batteryText());
         if (fullScreenStatus != null) fullScreenStatus.setText(fullScreenText());
+        if (overlayStatus != null) overlayStatus.setText(overlayText());
         updateReminderStatus();
     }
 

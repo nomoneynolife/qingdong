@@ -50,6 +50,7 @@ public final class ReminderActivity extends Activity {
         root.addView(Ui.spacer(this, 30));
         Button start = Ui.button(this, "去开始运动", true);
         start.setOnClickListener(v -> {
+            ReminderService.stop(this);
             Intent open = new Intent(this, MainActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(open);
@@ -63,6 +64,7 @@ public final class ReminderActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("稍后提醒")
                     .setItems(new String[]{"10 分钟后", "30 分钟后", "1 小时后"}, (d, which) -> {
                         int[] minutes = {10, 30, 60};
+                        ReminderService.stop(this);
                         ReminderScheduler.scheduleIn(this, minutes[which]);
                         getSystemService(android.app.NotificationManager.class).cancel(1002);
                         finish();
@@ -75,10 +77,25 @@ public final class ReminderActivity extends Activity {
         dismiss.setGravity(Gravity.CENTER);
         dismiss.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         dismiss.setOnClickListener(v -> {
+            ReminderService.stop(this);
             getSystemService(android.app.NotificationManager.class).cancel(1002);
             finish();
         });
         root.addView(dismiss);
+        if (test) {
+            root.addView(Ui.spacer(this, 18));
+            TextView testService = Ui.text(this, "测试后台响铃（随后锁屏/切到微信验证）", 14, Ui.MINT, true);
+            testService.setGravity(android.view.Gravity.CENTER);
+            testService.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+            testService.setOnClickListener(v -> {
+                // 关掉页面自带的响铃，改用服务响铃；然后退到后台，验证页面关闭后闹钟依然在响。
+                if (player != null) { player.stop(); player.release(); player = null; }
+                if (vibrator != null) { vibrator.cancel(); vibrator = null; }
+                ReminderService.start(this);
+                finish();
+            });
+            root.addView(testService);
+        }
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Ui.BG);
         if (test) {
@@ -96,7 +113,9 @@ public final class ReminderActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
         Ui.applyInsets(frame);
-        playAlert(db);
+        // 正式提醒的声光由 ReminderService 独立持续播放（即使本页面打不开也会响），
+        // 这里只在“测试提醒”这种不走服务的情况下由页面自己播放，避免双重声音。
+        if (test) playAlert(db);
     }
 
     private void playAlert(DbHelper db) {
