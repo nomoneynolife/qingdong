@@ -434,8 +434,38 @@ public final class MainActivity extends Activity {
         } else if (!WorkoutService.isLocationEnabled(this)) {
             promptEnableLocation();
         } else {
-            startWorkout();
+            promptBackgroundLocationIfNeeded();
         }
+    }
+
+    /** 锁屏后继续记录轨迹需要“始终允许”定位；未授予时先提示，避免锁屏后整段轨迹为空。 */
+    private void promptBackgroundLocationIfNeeded() {
+        if (Build.VERSION.SDK_INT < 29
+                || checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            startWorkout();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("锁屏后也要记录轨迹")
+                .setMessage("当前位置权限是“仅在使用中允许”，锁屏后部分手机（如 vivo/OriginOS）会停止 GPS，导致整段运动没有轨迹。\n\n建议将位置权限改为“始终允许”，并关闭电池优化、允许后台运行。")
+                .setPositiveButton("始终允许定位", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, "请到系统设置中修改位置权限", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNeutralButton("关闭电池优化", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException e) {
+                        startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    }
+                })
+                .setNegativeButton("仍要开始", (d, w) -> startWorkout())
+                .show();
     }
 
     private boolean hasStepPermission() {

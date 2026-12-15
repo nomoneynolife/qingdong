@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.content.Context;
 import android.hardware.Sensor;
@@ -46,6 +47,9 @@ public final class WorkoutService extends Service {
     private boolean locationListening;
     private long lastFixElapsed;
     private long lastFilterElapsed;
+    private volatile long lastProviderFixElapsed;
+    private long lastListenerRestartElapsed;
+    private PowerManager.WakeLock wakeLock;
     private long lastAccElapsed;
     private boolean lastLoggedStill;
     private long stepsAtLastFix;
@@ -112,7 +116,10 @@ public final class WorkoutService extends Service {
     };
 
     private final LocationListener listener = new LocationListener() {
-        @Override public void onLocationChanged(Location location) { acceptLocation(location); }
+        @Override public void onLocationChanged(Location location) {
+            lastProviderFixElapsed = SystemClock.elapsedRealtime();
+            acceptLocation(location);
+        }
         @Override public void onStatusChanged(String provider, int status, android.os.Bundle extras) {}
         @Override public void onProviderEnabled(String provider) {}
         @Override public void onProviderDisabled(String provider) {}
@@ -121,7 +128,18 @@ public final class WorkoutService extends Service {
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             if (workoutId <= 0 || stopping) return;
-            if (!locationListening && isLocationEnabled(WorkoutService.this)) startLocationUpdates();
+            long now = SystemClock.elapsedRealtime();
+            if (!locationListening && isLocationEnabled(WorkoutService.this)) {
+                startLocationUpdates();
+            } else if (locationListening && isLocationEnabled(WorkoutService.this)
+                    && now - lastProviderFixElapsed > 15000
+                    && now - lastListenerRestartElapsed > 15000) {
+                // 部分机型锁屏后会冻结定位回调；长时间没有任何定位结果时主动重挂监听，
+                // 避免 GPS 已恢复但监听悄悄失效，整段运动没有轨迹。
+                Log.d("QdTrack", "watchdog restart location listeners");
+                stopLocationUpdates();
+                startLocationUpdates();
+            }
             updateProgress(false);
             updateNotification();
             sendBroadcast(new Intent(ACTION_UPDATED).setPackage(getPackageName()));
@@ -191,6 +209,7 @@ public final class WorkoutService extends Service {
         }
         restoreOrCreateWorkout(intent);
         startForegroundNotification();
+        acquireWakeLock();
         startLocationUpdates();
         startStillnessMonitor();
         startStepCounter();
@@ -278,6 +297,8 @@ public final class WorkoutService extends Service {
             locationListening = false;
             return;
         }
+        lastProviderFixElapsed = SystemClock.elapsedRealtime();
+        lastListenerRestartElapsed = lastProviderFixElapsed;
         boolean requested = false;
         try {
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000, 3, listener, Looper.getMainLooper());
@@ -288,6 +309,29 @@ public final class WorkoutService extends Service {
             requested = true;
         } catch (SecurityException | IllegalArgumentException ignored) {}
         locationListening = requested;
+    }
+
+    private void stopLocationUpdates() {
+        locationListening = false;
+        try { locationManager.removeUpdates(listener); } catch (SecurityException ignored) {}
+    }
+
+    private void acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm == null) return;
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QingDong:workout");
+                wakeLock.setReferenceCounted(false);
+            }
+            if (!wakeLock.isHeld()) wakeLock.acquire();
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (RuntimeException ignored) {}
     }
 
     private void acceptLocation(Location location) {
@@ -426,6 +470,7 @@ public final class WorkoutService extends Service {
         stopStepCounter();
         positionFilter = null;
         lastFilterElapsed = 0;
+        releaseWakeLock();
         try { locationManager.removeUpdates(listener); } catch (SecurityException ignored) {}
         if (workoutId > 0) {
             long end = System.currentTimeMillis();
@@ -501,6 +546,7 @@ public final class WorkoutService extends Service {
         handler.removeCallbacks(ticker);
         stopStillnessMonitor();
         stopStepCounter();
+        releaseWakeLock();
         try { locationManager.removeUpdates(listener); } catch (SecurityException ignored) {}
         super.onDestroy();
     }
