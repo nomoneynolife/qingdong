@@ -317,7 +317,7 @@ public final class MainActivity extends Activity {
         more.setPadding(0, Ui.dp(this, 10), 0, 0);
         card.addView(more);
         card.setClickable(true);
-        card.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        Ui.applyPressGlow(card);
         card.setOnClickListener(v -> startActivity(new Intent(this, MetricsHistoryActivity.class)));
         content.addView(card);
     }

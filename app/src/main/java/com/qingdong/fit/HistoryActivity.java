@@ -70,7 +70,7 @@ public final class HistoryActivity extends Activity {
     private LinearLayout workoutCard(DbHelper db, DbHelper.Workout w) {
         LinearLayout card = Ui.card(this);
         card.setClickable(true);
-        card.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        Ui.applyPressGlow(card);
         LinearLayout head = Ui.horizontal(this);
         head.addView(Ui.text(this, typeLabel(w.type), 17, Ui.TEXT, true));
         LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(

@@ -1,13 +1,23 @@
 package com.qingdong.fit;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -145,8 +155,98 @@ public final class Ui {
         return v;
     }
 
-    public static void applyInsets(View view) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+    /** 按压/长按反馈：中心微亮的薄荷色径向渐变 + 轻微缩进，替代系统默认的整块黄色遮罩。 */
+    public static void applyPressGlow(View view) {
+        view.setForeground(new PressGlowDrawable(view.getContext()));
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(100).start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(150).start();
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    private static final class PressGlowDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final float cornerRadius;
+        private float progress;
+        private boolean pressed;
+        private ValueAnimator animator;
+
+        PressGlowDrawable(Context c) {
+            cornerRadius = dp(c, 22);
+            edge.setStyle(Paint.Style.STROKE);
+            edge.setStrokeWidth(dp(c, 2));
+        }
+
+        @Override public boolean isStateful() { return true; }
+
+        @Override protected boolean onStateChange(int[] state) {
+            boolean nowPressed = false;
+            for (int s : state) {
+                if (s == android.R.attr.state_pressed) { nowPressed = true; break; }
+            }
+            if (nowPressed != pressed) {
+                pressed = nowPressed;
+                if (animator != null) animator.cancel();
+                animator = ValueAnimator.ofFloat(progress, pressed ? 1f : 0f);
+                animator.setDuration(pressed ? 140 : 220);
+                animator.addUpdateListener(a -> {
+                    progress = (float) a.getAnimatedValue();
+                    invalidateSelf();
+                });
+                animator.start();
+            }
+            return true;
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (progress <= 0.001f) return;
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float radius = Math.max(b.width(), b.height()) * 0.56f;
+            int a = Math.round(0x66 * progress);
+            paint.setShader(new RadialGradient(cx, cy, radius,
+                    new int[]{
+                            Color.argb(a, 0xB8, 0xFF, 0xEA),
+                            Color.argb(Math.round(a * 0.62f), 0x63, 0xE6, 0xBE),
+                            Color.argb(Math.round(a * 0.22f), 0x63, 0xE6, 0xBE),
+                            Color.argb(0, 0x63, 0xE6, 0xBE)
+                    },
+                    new float[]{0f, 0.45f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            rect.set(b);
+            rect.inset(edge.getStrokeWidth() / 2f, edge.getStrokeWidth() / 2f);
+            canvas.drawRoundRect(rect, cornerRadius - edge.getStrokeWidth() / 2f, cornerRadius - edge.getStrokeWidth() / 2f, paint);
+            edge.setColor(Color.argb(Math.round(0x55 * progress), 0x9B, 0xF7, 0xDC));
+            canvas.drawRoundRect(rect, cornerRadius - edge.getStrokeWidth() / 2f, cornerRadius - edge.getStrokeWidth() / 2f, edge);
+        }
+
+        @Override public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override public void setColorFilter(ColorFilter cf) {
+            paint.setColorFilter(cf);
+            invalidateSelf();
+        }
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    public static void applyInsets(View view) {        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
             view.setOnApplyWindowInsetsListener((v, insets) -> {
                 int left = 0, top = 0, right = 0, bottom = 0;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
