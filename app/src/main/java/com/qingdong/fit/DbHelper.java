@@ -39,6 +39,8 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_REMINDER_BACKGROUND_PATH = "reminder_background_path";
     public static final String KEY_REMINDER_BACKGROUND_NAME = "reminder_background_name";
     public static final String KEY_REMINDER_NEXT_AT = "reminder_next_at";
+    /** 指标趋势页被取消勾选（隐藏）的指标名集合。 */
+    public static final String KEY_HIDDEN_TREND_FIELDS = "hidden_trend_fields";
     public static final String KEY_DAILY_GOAL = "daily_goal_minutes";
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
 

@@ -14,13 +14,17 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** 健康指标全部记录：用户选择的每个指标都有趋势线和复选框，时间线按复测记录展示从多少变到多少。 */
 public final class MetricsHistoryActivity extends Activity {
     private LinearLayout timelineContainer;
     private List<DbHelper.MetricRecord> timelineRecords;
     private List<DbHelper.MetricField> fields;
+    private DbHelper db;
     private int expandedCount = 0;
 
     private static final class Delta {
@@ -30,7 +34,7 @@ public final class MetricsHistoryActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        DbHelper db = new DbHelper(this);
+        db = new DbHelper(this);
         fields = db.getMetricFields();
         List<DbHelper.MetricRecord> records = db.getMetricRecords();
 
@@ -123,6 +127,10 @@ public final class MetricsHistoryActivity extends Activity {
         chart.setData(times, seriesList);
         card.addView(Ui.spacer(this, 6));
 
+        // 记住用户取消勾选的指标，下次打开默认不显示；新增指标默认显示。
+        // getStringSet 返回的集合不可直接修改，先拷贝一份。
+        final Set<String> hidden = new HashSet<>(db.prefs().getStringSet(
+                DbHelper.KEY_HIDDEN_TREND_FIELDS, Collections.<String>emptySet()));
         for (int i = 0; i < fields.size(); i++) {
             DbHelper.MetricField f = fields.get(i);
             Double first = firstValue(records, f.id);
@@ -130,8 +138,17 @@ public final class MetricsHistoryActivity extends Activity {
             if (first == null || last == null) continue;
             CheckBox cb = checkbox(f.name, seriesList.get(i).color);
             final int index = i;
-            cb.setChecked(true);
-            cb.setOnCheckedChangeListener((buttonView, isChecked) -> chart.setVisible(index, isChecked));
+            final String fieldName = f.name;
+            final boolean visible = !hidden.contains(fieldName);
+            cb.setChecked(visible);
+            chart.setVisible(index, visible);
+            cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                chart.setVisible(index, isChecked);
+                if (isChecked) hidden.remove(fieldName); else hidden.add(fieldName);
+                db.prefs().edit()
+                        .putStringSet(DbHelper.KEY_HIDDEN_TREND_FIELDS, new HashSet<>(hidden))
+                        .apply();
+            });
             card.addView(cb);
         }
         return card;
