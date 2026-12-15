@@ -43,7 +43,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
 
     private static final String DB_NAME = "qingdong.db";
-    private static final int DB_VERSION = 4;
+    private static final int DB_VERSION = 5;
     private final Context context;
 
     public DbHelper(Context context) {
@@ -58,7 +58,8 @@ public final class DbHelper extends SQLiteOpenHelper {
     @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE profile (" +
-                "id INTEGER PRIMARY KEY CHECK(id=1), height_cm REAL NOT NULL, weight_kg REAL NOT NULL, " +
+                "id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL DEFAULT '', " +
+                "height_cm REAL NOT NULL, weight_kg REAL NOT NULL, " +
                 "age INTEGER NOT NULL, gender TEXT NOT NULL, initial_weight REAL NOT NULL, " +
                 "initial_ldl REAL NOT NULL, initial_liver INTEGER NOT NULL, created_at INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE metrics (" +
@@ -102,6 +103,10 @@ public final class DbHelper extends SQLiteOpenHelper {
         if (oldVersion < 4) {
             createMetricTables(db);
             migrateLegacyMetrics(db);
+        }
+        // DB v4 及以前 onCreate 漏建 profile.name，导致全新安装建档时崩溃；此处兜底补列。
+        if (oldVersion < 5 && !hasColumn(db, "profile", "name")) {
+            db.execSQL("ALTER TABLE profile ADD COLUMN name TEXT NOT NULL DEFAULT ''");
         }
     }
 
