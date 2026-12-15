@@ -166,6 +166,7 @@ public final class SettingsActivity extends Activity {
             nameInput.setText(profile.name);
             nameInput.setSingleLine(true);
             profileCard.addView(nameInput);
+            profileCard.addView(Ui.spacer(this, 14));
             profileCard.addView(Ui.label(this, "性别"));
             android.widget.Spinner genderSpinner = new android.widget.Spinner(this);
             genderSpinner.setAdapter(new android.widget.ArrayAdapter<>(this,
