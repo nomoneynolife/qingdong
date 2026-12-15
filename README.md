@@ -23,10 +23,6 @@
   - 无账号、无网络依赖，数据全部保存在本机 SQLite
   - 支持 JSON 备份导出 / 导入，兼容旧版本数据自动迁移
 
-## 截图
-
-![主界面](show.jpg)
-
 ## 下载
 
 前往 [Releases](https://github.com/nomoneynolife/qingdong/releases) 下载最新 APK 安装即可（需 Android 8.0 及以上）。
