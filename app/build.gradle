@@ -10,8 +10,8 @@ android {
         applicationId "com.qingdong.fit"
         minSdk 26
         targetSdk 35
-        versionCode 14
-        versionName "0.1.14"
+        versionCode 41
+        versionName "0.1.41"
         vectorDrawables.useSupportLibrary false
     }
 
@@ -26,4 +26,9 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'com.tencent.map:tencent-map-vector-sdk:6.17.0.261204.4448ae85.249141535'
+    implementation 'com.tencent.openmap:foundation:0.9.2.2a384ec'
 }

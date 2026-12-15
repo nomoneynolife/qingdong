@@ -24,7 +24,10 @@ import android.widget.Toast;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private static final int REQ_PERMISSIONS = 4001;
@@ -126,21 +129,26 @@ public final class MainActivity extends Activity {
         content.removeAllViews();
         DbHelper.Profile profile = db.getProfile();
         if (profile == null) return;
-        DbHelper.Metric metric = db.getLatestMetric();
-        if (metric == null) metric = fallbackMetric(profile);
+        List<DbHelper.MetricField> fields = db.getMetricFields();
+        List<DbHelper.MetricRecord> records = db.getMetricRecords();
         long[] today = db.getTodayStats();
         int goal = db.prefs().getInt(DbHelper.KEY_DAILY_GOAL, 30);
         boolean active = isWorkoutActive();
 
         buildHeader();
         buildHero(active, today[0] / 60, goal);
-        buildStats(today, profile, metric);
-        buildHealth(profile, metric);
+        buildStats(today, profile, fields, records);
+        buildHealth(fields, records);
         buildWeek(goal);
         buildActions();
 
         LinearLayout disclaimer = Ui.card(this);
         disclaimer.setBackground(Ui.shape(Ui.color("#0C192A"), 18, 0, 0));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = Ui.dp(this, 20);
+        dlp.bottomMargin = Ui.dp(this, 14);
+        disclaimer.setLayoutParams(dlp);
         disclaimer.addView(Ui.text(this, "数据仅保存在本机 · 可在设置中导出迁移", 12, Ui.MUTED, false));
         disclaimer.addView(Ui.text(this, "卡路里为估算值；健康指标变化以复测结果为准，不替代医疗建议。", 11, Ui.MUTED, false));
         content.addView(disclaimer);
@@ -228,8 +236,16 @@ public final class MainActivity extends Activity {
         content.addView(hero);
     }
 
-    private void buildStats(long[] today, DbHelper.Profile p, DbHelper.Metric m) {
-        double bmi = HealthMath.bmi(m.weight, p.heightCm);
+    private void buildStats(long[] today, DbHelper.Profile p,
+                            List<DbHelper.MetricField> fields, List<DbHelper.MetricRecord> records) {
+        double weight = 0, height = p.heightCm;
+        for (DbHelper.MetricField f : fields) {
+            Double latest = lastValue(records, f.id);
+            if (latest == null) continue;
+            if ("体重".equals(f.name)) weight = latest;
+            else if ("身高".equals(f.name)) height = latest;
+        }
+        double bmi = height > 0 && weight > 0 ? HealthMath.bmi(weight, height) : 0;
         LinearLayout row1 = Ui.horizontal(this);
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         half.rightMargin = Ui.dp(this, 7);
@@ -242,45 +258,71 @@ public final class MainActivity extends Activity {
         calories.setLayoutParams(half2);
         row1.addView(duration);
         row1.addView(calories);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = Ui.dp(this, 14);
+        row1.setLayoutParams(rowLp);
         content.addView(row1);
 
         LinearLayout row2 = Ui.horizontal(this);
         LinearLayout distance = Ui.statCard(this, "今日距离", String.format(Locale.CHINA, "%.2f", today[2] / 1000.0), "公里", Ui.MINT);
         distance.setLayoutParams(half);
-        LinearLayout bmiCard = Ui.statCard(this, "当前 BMI", Ui.oneDecimal(bmi), HealthMath.bmiLabel(bmi), Ui.ORANGE);
+        LinearLayout bmiCard = Ui.statCard(this, "当前 BMI",
+                bmi > 0 ? Ui.oneDecimal(bmi) : "—", bmi > 0 ? HealthMath.bmiLabel(bmi) : "未录入", Ui.ORANGE);
         bmiCard.setLayoutParams(half2);
         row2.addView(distance);
         row2.addView(bmiCard);
+        LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        row2Lp.bottomMargin = Ui.dp(this, 14);
+        row2.setLayoutParams(row2Lp);
         content.addView(row2);
     }
 
-    private void buildHealth(DbHelper.Profile p, DbHelper.Metric m) {
+    private void buildHealth(List<DbHelper.MetricField> fields, List<DbHelper.MetricRecord> records) {
         LinearLayout card = Ui.card(this);
         card.addView(Ui.text(this, "健康指标变化", 18, Ui.TEXT, true));
         card.addView(Ui.text(this, "相对初始基线 · 使用最新复测数据", 12, Ui.MUTED, false));
         card.addView(Ui.spacer(this, 10));
 
-        double weightDrop = p.initialWeight - m.weight;
-        card.addView(healthRow("体重", Ui.oneDecimal(p.initialWeight) + " → " + Ui.oneDecimal(m.weight) + " kg",
-                deltaText(weightDrop, "kg"), weightDrop >= 0));
-        card.addView(Ui.divider(this));
-
-        double ldlDrop = p.initialLdl - m.ldl;
-        String ldlChange = deltaText(ldlDrop, "mmol/L");
-        if (p.initialLdl > 0) ldlChange += "（" + Ui.oneDecimal(ldlDrop / p.initialLdl * 100) + "%）";
-        card.addView(healthRow("低密度脂蛋白", Ui.oneDecimal(p.initialLdl) + " → " + Ui.oneDecimal(m.ldl) + " mmol/L",
-                ldlChange, ldlDrop >= 0));
-        card.addView(Ui.divider(this));
-
-        int liverDrop = p.initialLiver - m.liver;
-        String liverChange = liverDrop > 0 ? "改善 " + liverDrop + " 级"
-                : liverDrop == 0 ? "与基线一致" : "较基线需关注";
-        card.addView(healthRow("脂肪肝", HealthMath.liverLabel(p.initialLiver) + " → " + HealthMath.liverLabel(m.liver),
-                liverChange, liverDrop >= 0));
+        boolean any = false;
+        for (DbHelper.MetricField f : fields) {
+            Double first = firstValue(records, f.id);
+            Double last = lastValue(records, f.id);
+            if (first == null || last == null) continue;
+            String values = MetricCatalog.formatValue(f.name, f.unit, f.kind, first)
+                    + " → " + MetricCatalog.formatValue(f.name, f.unit, f.kind, last);
+            String change;
+            int color;
+            if (MetricCatalog.isGrade(f.kind)) {
+                int drop = (int) Math.round(first - last);
+                change = drop > 0 ? "改善 " + drop + " 级" : drop == 0 ? "与基线一致" : "较基线需关注";
+                color = drop >= 0 ? Ui.MINT : Ui.ORANGE;
+            } else {
+                double drop = first - last;
+                change = deltaText(drop, f.unit);
+                if (MetricCatalog.isNeutral(f.name, f.kind)) color = Ui.color("#8AB4FF");
+                else color = MetricCatalog.isImprovement(f.name, drop, f.kind) ? Ui.MINT : Ui.ORANGE;
+            }
+            if (any) card.addView(Ui.divider(this));
+            card.addView(healthRow(f.name, values, change, color));
+            any = true;
+        }
+        if (!any) {
+            card.addView(Ui.text(this, "还没有健康指标记录，点击“更新指标”选择要跟踪的参数开始记录。",
+                    13, Ui.MUTED, false));
+        }
+        TextView more = Ui.text(this, "查看全部记录与趋势变化 ›", 12, Ui.MINT, true);
+        more.setGravity(Gravity.END);
+        more.setPadding(0, Ui.dp(this, 10), 0, 0);
+        card.addView(more);
+        card.setClickable(true);
+        card.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        card.setOnClickListener(v -> startActivity(new Intent(this, MetricsHistoryActivity.class)));
         content.addView(card);
     }
 
-    private LinearLayout healthRow(String name, String values, String change, boolean positive) {
+    private LinearLayout healthRow(String name, String values, String change, int color) {
         LinearLayout row = Ui.horizontal(this);
         LinearLayout left = Ui.vertical(this);
         left.addView(Ui.text(this, name, 14, Ui.TEXT, true));
@@ -288,10 +330,26 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         left.setLayoutParams(leftLp);
         row.addView(left);
-        TextView badge = Ui.text(this, change, 12, positive ? Ui.MINT : Ui.ORANGE, true);
+        TextView badge = Ui.text(this, change, 12, color, true);
         badge.setGravity(Gravity.END);
         row.addView(badge);
         return row;
+    }
+
+    private Double firstValue(List<DbHelper.MetricRecord> records, long fieldId) {
+        for (DbHelper.MetricRecord r : records) {
+            Double v = r.values.get(fieldId);
+            if (v != null) return v;
+        }
+        return null;
+    }
+
+    private Double lastValue(List<DbHelper.MetricRecord> records, long fieldId) {
+        for (int i = records.size() - 1; i >= 0; i--) {
+            Double v = records.get(i).values.get(fieldId);
+            if (v != null) return v;
+        }
+        return null;
     }
 
     private String deltaText(double drop, String unit) {
@@ -365,12 +423,38 @@ public final class MainActivity extends Activity {
     }
 
     private void ensurePermissionsAndStart() {
+        java.util.List<String> needed = new java.util.ArrayList<>();
         if (!hasLocationPermission()) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_PERMISSIONS);
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+        if (!hasStepPermission()) needed.add(Manifest.permission.ACTIVITY_RECOGNITION);
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQ_PERMISSIONS);
+        } else if (!WorkoutService.isLocationEnabled(this)) {
+            promptEnableLocation();
         } else {
             startWorkout();
         }
+    }
+
+    private boolean hasStepPermission() {
+        return Build.VERSION.SDK_INT < 29
+                || checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void promptEnableLocation() {
+        new AlertDialog.Builder(this)
+                .setTitle("请开启系统定位")
+                .setMessage("手机当前关闭了“位置信息”总开关，GPS 不会提供任何数据，距离和轨迹会一直是 0。\n\n请打开系统定位开关后再点击开始运动。")
+                .setNegativeButton("稍后", null)
+                .setPositiveButton("去开启", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, "无法打开定位设置，请从系统设置中开启位置信息", Toast.LENGTH_LONG).show();
+                    }
+                }).show();
     }
 
     private boolean hasLocationPermission() {
@@ -405,10 +489,12 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_PERMISSIONS) {
-            boolean granted = false;
-            for (int result : grantResults) if (result == PackageManager.PERMISSION_GRANTED) granted = true;
-            if (granted) startWorkout();
-            else Toast.makeText(this, "需要定位权限才能记录轨迹；也可允许使用大致位置。", Toast.LENGTH_LONG).show();
+            if (hasLocationPermission()) {
+                if (WorkoutService.isLocationEnabled(this)) startWorkout();
+                else promptEnableLocation();
+            } else {
+                Toast.makeText(this, "需要定位权限才能记录轨迹；也可允许使用大致位置。", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -418,16 +504,23 @@ public final class MainActivity extends Activity {
 
     private void updateActiveTimer() {
         if (activeTimer == null) return;
-        long start = db.prefs().getLong(DbHelper.KEY_ACTIVE_START, System.currentTimeMillis());
-        activeTimer.setText(HealthMath.duration((System.currentTimeMillis() - start) / 1000));
+        activeTimer.setText(HealthMath.duration(WorkoutService.elapsedMillis(this) / 1000));
+        if (activeStatus != null && isWorkoutActive()) {
+            if (!WorkoutService.isLocationEnabled(this)) {
+                activeStatus.setText("定位已关闭 · 请开启系统位置信息");
+                activeStatus.setTextColor(Ui.ORANGE);
+            } else {
+                long id = db.prefs().getLong(DbHelper.KEY_ACTIVE_ID, 0);
+                DbHelper.Workout w = db.getWorkout(id);
+                if (w != null && w.distanceM > 0) {
+                    activeStatus.setText("轨迹与计时正在后台运行 · " + HealthMath.distance(w.distanceM)
+                            + (w.steps > 0 ? " · " + w.steps + " 步" : ""));
+                } else {
+                    activeStatus.setText("轨迹与计时正在后台运行");
+                }
+                activeStatus.setTextColor(Ui.MUTED);
+            }
+        }
     }
 
-    private DbHelper.Metric fallbackMetric(DbHelper.Profile p) {
-        DbHelper.Metric m = new DbHelper.Metric();
-        m.weight = p.initialWeight;
-        m.ldl = p.initialLdl;
-        m.liver = p.initialLiver;
-        m.time = p.createdAt;
-        return m;
-    }
 }

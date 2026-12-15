@@ -2,9 +2,10 @@ package com.qingdong.fit;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.View;
 import java.util.List;
 
@@ -12,7 +13,7 @@ public final class RouteView extends View {
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint routePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private List<DbHelper.Point> points;
 
     public RouteView(Context c) {
@@ -25,6 +26,9 @@ public final class RouteView extends View {
         routePaint.setStrokeCap(Paint.Cap.ROUND);
         routePaint.setStrokeJoin(Paint.Join.ROUND);
         dotPaint.setColor(Ui.ORANGE);
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
     }
 
     public void setPoints(List<DbHelper.Point> points) {
@@ -61,29 +65,49 @@ public final class RouteView extends View {
         float scale = (float) Math.min((w - pad * 2) / lngRange, (h - pad * 2) / latRange);
         float offsetX = (float) ((w - lngRange * scale) / 2);
         float offsetY = (float) ((h - latRange * scale) / 2);
-        path.reset();
-        boolean first = true;
-        for (DbHelper.Point p : points) {
-            float x = (float) (offsetX + (p.lng - minLng) * scale);
-            float y = (float) (offsetY + (maxLat - p.lat) * scale);
-            if (first) { path.moveTo(x, y); first = false; } else path.lineTo(x, y);
+        float[] xs = new float[points.size()];
+        float[] ys = new float[points.size()];
+        for (int i = 0; i < points.size(); i++) {
+            DbHelper.Point p = points.get(i);
+            xs[i] = (float) (offsetX + (p.lng - minLng) * scale);
+            ys[i] = (float) (offsetY + (maxLat - p.lat) * scale);
         }
-        canvas.drawPath(path, routePaint);
-        DbHelper.Point start = points.get(0);
-        DbHelper.Point end = points.get(points.size() - 1);
-        canvas.drawCircle(projectX(start, minLng, maxLat, lngRange, scale, offsetX, offsetY),
-                projectY(start, maxLat, latRange, scale, offsetY), Ui.dp(getContext(), 6), dotPaint);
-        dotPaint.setColor(Ui.MINT);
-        canvas.drawCircle(projectX(end, minLng, maxLat, lngRange, scale, offsetX, offsetY),
-                projectY(end, maxLat, latRange, scale, offsetY), Ui.dp(getContext(), 6), dotPaint);
+        int fromColor = Ui.color("#22C795");
+        int toColor = Ui.color("#FF9F43");
+        routePaint.setColor(fromColor);
+        for (int i = 0; i < points.size() - 1; i++) {
+            canvas.drawLine(xs[i], ys[i], xs[i + 1], ys[i + 1], routePaint);
+        }
+        double loop = distance(points.get(0), points.get(points.size() - 1));
+        if (loop < 15.0) {
+            drawBadge(canvas, xs[0], ys[0], "起终", Ui.color("#2F80ED"));
+        } else {
+            drawBadge(canvas, xs[0], ys[0], "起", fromColor);
+            drawBadge(canvas, xs[points.size() - 1], ys[points.size() - 1], "终", toColor);
+        }
     }
 
-    private float projectX(DbHelper.Point p, double minLng, double maxLat, double range,
-                           float scale, float ox, float oy) {
-        return (float) (ox + (p.lng - minLng) * scale);
+    private void drawBadge(Canvas canvas, float x, float y, String label, int color) {
+        float r = Ui.dp(getContext(), 12);
+        dotPaint.setColor(color);
+        canvas.drawCircle(x, y, r, dotPaint);
+        dotPaint.setStyle(Paint.Style.STROKE);
+        dotPaint.setStrokeWidth(Ui.dp(getContext(), 2));
+        dotPaint.setColor(Color.WHITE);
+        canvas.drawCircle(x, y, r - Ui.dp(getContext(), 1), dotPaint);
+        dotPaint.setStyle(Paint.Style.FILL);
+        textPaint.setTextSize(Ui.dp(getContext(), label.length() > 1 ? 9 : 12));
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        canvas.drawText(label, x, y - (fm.ascent + fm.descent) / 2f, textPaint);
     }
-    private float projectY(DbHelper.Point p, double maxLat, double range,
-                           float scale, float oy) {
-        return (float) (oy + (maxLat - p.lat) * scale);
+
+    private static double distance(DbHelper.Point a, DbHelper.Point b) {
+        final double r = 6371000.0;
+        double dLat = Math.toRadians(b.lat - a.lat);
+        double dLng = Math.toRadians(b.lng - a.lng);
+        double s = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(a.lat)) * Math.cos(Math.toRadians(b.lat))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * r * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
     }
 }

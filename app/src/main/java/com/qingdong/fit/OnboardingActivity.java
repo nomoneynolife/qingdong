@@ -6,20 +6,17 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.List;
 
 public final class OnboardingActivity extends Activity {
-    private EditTexts fields;
-
-    private static final class EditTexts {
-        android.widget.EditText name, height, weight, age, ldl;
-        Spinner gender, liver;
-    }
+    private android.widget.EditText nameInput;
+    private Spinner genderSpinner;
+    private MetricInputRows rows;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -53,44 +50,44 @@ public final class OnboardingActivity extends Activity {
         root.addView(sectionTitle("先建立你的健康基线"));
         root.addView(helper("这些数据只保存在本机，不需要账号。之后可随时导出迁移。"));
 
-        fields = new EditTexts();
-        fields.name = addField(root, "姓名", "请输入你的姓名或昵称");
-        fields.height = addField(root, "身高", "例如 172（厘米）");
-        fields.weight = addField(root, "体重", "例如 75.5（千克）");
-        fields.age = addField(root, "年龄", "例如 32");
+        root.addView(Ui.label(this, "姓名"));
+        nameInput = Ui.input(this, "请输入你的姓名或昵称");
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.topMargin = Ui.dp(this, 7);
+        nameLp.bottomMargin = Ui.dp(this, 14);
+        nameInput.setLayoutParams(nameLp);
+        root.addView(nameInput);
+
         root.addView(Ui.label(this, "性别"));
-        fields.gender = new Spinner(this);
-        fields.gender.setAdapter(new ArrayAdapter<>(this,
+        genderSpinner = new Spinner(this);
+        genderSpinner.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item, new String[]{"男", "女"}));
-        fields.gender.setBackground(Ui.shape(Ui.SURFACE_2, 14, Ui.color("#29405D"), 1));
-        fields.gender.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        genderSpinner.setBackground(Ui.shape(Ui.SURFACE_2, 14, Ui.color("#29405D"), 1));
+        genderSpinner.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         LinearLayout.LayoutParams genderLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         genderLp.topMargin = Ui.dp(this, 7);
-        genderLp.bottomMargin = Ui.dp(this, 14);
-        fields.gender.setLayoutParams(genderLp);
-        root.addView(fields.gender);
-        fields.ldl = addField(root, "低密度脂蛋白 LDL", "例如 3.6（mmol/L）");
+        genderLp.bottomMargin = Ui.dp(this, 20);
+        genderSpinner.setLayoutParams(genderLp);
+        root.addView(genderSpinner);
 
-        root.addView(Ui.label(this, "脂肪肝基线（以体检报告为准）"));
-        fields.liver = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"正常", "轻度", "中度", "重度"});
-        fields.liver.setAdapter(adapter);
-        fields.liver.setBackground(Ui.shape(Ui.SURFACE_2, 14, Ui.color("#29405D"), 1));
-        fields.liver.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        spLp.topMargin = Ui.dp(this, 8);
-        fields.liver.setLayoutParams(spLp);
-        root.addView(fields.liver);
+        root.addView(sectionTitle("健康指标（自选）"));
+        root.addView(helper("从下拉框选择要记录的指标并填写本次数值，可点“新增一行”添加更多指标；之后每次复测都按你选择的指标记录。"));
+        LinearLayout rowsBox = Ui.vertical(this);
+        root.addView(rowsBox);
+        rows = new MetricInputRows(this, rowsBox);
+        rows.addRow(null, null);
+
+        android.widget.Button addRow = Ui.button(this, "＋ 新增一行指标", false);
+        addRow.setOnClickListener(v -> rows.addRow(null, null));
+        root.addView(addRow);
         root.addView(Ui.spacer(this, 20));
 
         LinearLayout notice = Ui.card(this);
         notice.setBackground(Ui.shape(Ui.MINT_DARK, 18, 0, 0));
         notice.addView(Ui.text(this, "健康说明", 14, Ui.MINT, true));
-        notice.addView(Ui.text(this, "卡路里为运动估算值；LDL、体重和脂肪肝降幅依据你后续录入的复测数据计算，不替代医疗诊断。", 13, Ui.TEXT, false));
+        notice.addView(Ui.text(this, "卡路里为运动估算值；健康指标变化依据你后续录入的复测数据计算，不替代医疗诊断。", 13, Ui.TEXT, false));
         root.addView(notice);
 
         android.widget.Button save = Ui.button(this, "建立基线，开始轻动", true);
@@ -113,44 +110,30 @@ public final class OnboardingActivity extends Activity {
         t.setLineSpacing(Ui.dp(this, 3), 1f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(this, 18);
+        lp.bottomMargin = Ui.dp(this, 14);
         t.setLayoutParams(lp);
         return t;
     }
 
-    private android.widget.EditText addField(LinearLayout root, String label, String hint) {
-        root.addView(Ui.label(this, label));
-        android.widget.EditText e = Ui.input(this, hint);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 7);
-        lp.bottomMargin = Ui.dp(this, 14);
-        e.setLayoutParams(lp);
-        root.addView(e);
-        return e;
-    }
-
     private void save() {
-        try {
-            double height = Double.parseDouble(fields.height.getText().toString().trim());
-            double weight = Double.parseDouble(fields.weight.getText().toString().trim());
-            int age = Integer.parseInt(fields.age.getText().toString().trim());
-            String name = fields.name.getText().toString().trim();
-            String gender = fields.gender.getSelectedItemPosition() == 0 ? "男" : "女";
-            double ldl = Double.parseDouble(fields.ldl.getText().toString().trim());
-            int liver = fields.liver.getSelectedItemPosition();
-            if (name.isEmpty() || height < 100 || height > 230 || weight < 25 || weight > 300
-                    || age < 10 || age > 100 || ldl < 0.5 || ldl > 15) {
-                throw new NumberFormatException();
-            }
-            DbHelper db = new DbHelper(this);
-            db.saveInitialProfile(name, height, weight, age, gender, ldl, liver);
-            db.prefs().edit().putBoolean(DbHelper.KEY_ONBOARDED, true).apply();
-            ReminderScheduler.scheduleNext(this);
-            openMain();
-        } catch (Exception e) {
-            Toast.makeText(this, "请检查输入：身高 100–230，体重 25–300，年龄 10–100", Toast.LENGTH_LONG).show();
+        String name = nameInput.getText().toString().trim();
+        if (name.isEmpty()) {
+            Toast.makeText(this, "请输入姓名或昵称", Toast.LENGTH_SHORT).show();
+            return;
         }
+        List<DbHelper.FieldValue> values;
+        try {
+            values = rows.collect();
+        } catch (IllegalArgumentException e) {
+            Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String gender = genderSpinner.getSelectedItemPosition() == 0 ? "男" : "女";
+        DbHelper db = new DbHelper(this);
+        db.saveInitialProfile(name, gender, values);
+        db.prefs().edit().putBoolean(DbHelper.KEY_ONBOARDED, true).apply();
+        ReminderScheduler.scheduleNext(this);
+        openMain();
     }
 
     private void openMain() {

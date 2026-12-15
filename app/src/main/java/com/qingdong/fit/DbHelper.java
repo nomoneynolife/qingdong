@@ -11,14 +11,19 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class DbHelper extends SQLiteOpenHelper {
     public static final String PREFS = "qingdong_prefs";
     public static final String KEY_ONBOARDED = "onboarded";
+    public static final String KEY_MAP_PRIVACY_AGREED = "map_privacy_agreed";
     public static final String KEY_ACTIVE_ID = "active_workout_id";
     public static final String KEY_ACTIVE_START = "active_workout_start";
+    public static final String KEY_ACTIVE_ELAPSED_START = "active_workout_elapsed_start";
+    public static final String KEY_ACTIVE_BOOT_COUNT = "active_workout_boot_count";
     public static final String KEY_ACTIVE_TYPE = "active_workout_type";
     public static final String KEY_REMINDER = "reminder_enabled";
     public static final String KEY_REMINDER_HOUR = "reminder_hour";
@@ -38,7 +43,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_ESTIMATES_V2 = "calorie_estimates_v2";
 
     private static final String DB_NAME = "qingdong.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 4;
     private final Context context;
 
     public DbHelper(Context context) {
@@ -62,13 +67,28 @@ public final class DbHelper extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE workouts (" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, " +
                 "duration_sec INTEGER NOT NULL, distance_m REAL NOT NULL, calories REAL NOT NULL, " +
-                "avg_speed REAL NOT NULL, type TEXT NOT NULL)");
+                "avg_speed REAL NOT NULL, type TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE TABLE points (" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, workout_id INTEGER NOT NULL, lat REAL NOT NULL, " +
                 "lng REAL NOT NULL, altitude REAL NOT NULL, accuracy REAL NOT NULL, speed REAL NOT NULL, " +
                 "recorded_at INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX idx_points_workout ON points(workout_id)");
         db.execSQL("CREATE INDEX idx_workouts_start ON workouts(started_at)");
+        createMetricTables(db);
+    }
+
+    private void createMetricTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS metric_fields (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, " +
+                "unit TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'number', " +
+                "sort_order INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS metric_records (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, recorded_at INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS metric_values (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, record_id INTEGER NOT NULL, " +
+                "field_id INTEGER NOT NULL, value REAL NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_metric_values_record ON metric_values(record_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_metric_values_field ON metric_values(field_id)");
     }
 
     @Override
@@ -76,6 +96,66 @@ public final class DbHelper extends SQLiteOpenHelper {
         if (oldVersion < 2 && !hasColumn(db, "profile", "name")) {
             db.execSQL("ALTER TABLE profile ADD COLUMN name TEXT NOT NULL DEFAULT ''");
         }
+        if (oldVersion < 3 && !hasColumn(db, "workouts", "steps")) {
+            db.execSQL("ALTER TABLE workouts ADD COLUMN steps INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 4) {
+            createMetricTables(db);
+            migrateLegacyMetrics(db);
+        }
+    }
+
+    /** 旧版固定三项指标（体重/LDL/脂肪肝）迁移到动态指标表，保留所有历史复测记录。 */
+    private void migrateLegacyMetrics(SQLiteDatabase db) {
+        long weightField = insertFieldForMigration(db, "体重", "kg", "number", 0);
+        long ldlField = insertFieldForMigration(db, "低密度脂蛋白 LDL", "mmol/L", "number", 1);
+        long liverField = insertFieldForMigration(db, "脂肪肝", "", MetricCatalog.KIND_GRADE, 2);
+        int migrated = 0;
+        Cursor c = db.rawQuery("SELECT measured_at, weight_kg, ldl, liver_grade FROM metrics ORDER BY measured_at ASC, id ASC", null);
+        try {
+            while (c.moveToNext()) {
+                long time = c.getLong(0);
+                long recordId = db.insertOrThrow("metric_records", null, recordTime(time));
+                insertMetricValue(db, recordId, weightField, c.getDouble(1));
+                insertMetricValue(db, recordId, ldlField, c.getDouble(2));
+                insertMetricValue(db, recordId, liverField, c.getInt(3));
+                migrated++;
+            }
+        } finally { c.close(); }
+        if (migrated == 0) {
+            Cursor pc = db.rawQuery("SELECT initial_weight, initial_ldl, initial_liver, created_at FROM profile WHERE id=1", null);
+            try {
+                if (pc.moveToFirst()) {
+                    long recordId = db.insertOrThrow("metric_records", null, recordTime(pc.getLong(3)));
+                    insertMetricValue(db, recordId, weightField, pc.getDouble(0));
+                    insertMetricValue(db, recordId, ldlField, pc.getDouble(1));
+                    insertMetricValue(db, recordId, liverField, pc.getInt(2));
+                }
+            } finally { pc.close(); }
+        }
+    }
+
+    private ContentValues recordTime(long time) {
+        ContentValues v = new ContentValues();
+        v.put("recorded_at", time);
+        return v;
+    }
+
+    private long insertFieldForMigration(SQLiteDatabase db, String name, String unit, String kind, int order) {
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        v.put("unit", unit);
+        v.put("kind", kind);
+        v.put("sort_order", order);
+        return db.insertOrThrow("metric_fields", null, v);
+    }
+
+    private void insertMetricValue(SQLiteDatabase db, long recordId, long fieldId, double value) {
+        ContentValues v = new ContentValues();
+        v.put("record_id", recordId);
+        v.put("field_id", fieldId);
+        v.put("value", value);
+        db.insertOrThrow("metric_values", null, v);
     }
 
     private boolean hasColumn(SQLiteDatabase db, String table, String column) {
@@ -145,6 +225,145 @@ public final class DbHelper extends SQLiteOpenHelper {
         getWritableDatabase().update("profile", values, "id=1", null);
     }
 
+    /* ---------- 动态健康指标（用户自选参数） ---------- */
+
+    public List<MetricField> getMetricFields() {
+        List<MetricField> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id, name, unit, kind, sort_order FROM metric_fields ORDER BY sort_order ASC, id ASC", null);
+        try {
+            while (c.moveToNext()) {
+                MetricField f = new MetricField();
+                f.id = c.getLong(0);
+                f.name = c.getString(1);
+                f.unit = c.getString(2);
+                f.kind = c.getString(3);
+                f.sortOrder = c.getInt(4);
+                list.add(f);
+            }
+        } finally { c.close(); }
+        return list;
+    }
+
+    public long ensureMetricField(String name, String unit, String kind) {
+        return ensureField(getWritableDatabase(), name, unit, kind);
+    }
+
+    private long ensureField(SQLiteDatabase db, String name, String unit, String kind) {
+        Cursor c = db.rawQuery("SELECT id FROM metric_fields WHERE name=?", new String[]{name});
+        try {
+            if (c.moveToFirst()) return c.getLong(0);
+        } finally { c.close(); }
+        int order = 0;
+        Cursor oc = db.rawQuery("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM metric_fields", null);
+        try {
+            if (oc.moveToFirst()) order = oc.getInt(0);
+        } finally { oc.close(); }
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        v.put("unit", unit == null ? "" : unit);
+        v.put("kind", kind == null ? "number" : kind);
+        v.put("sort_order", order);
+        return db.insertOrThrow("metric_fields", null, v);
+    }
+
+    public List<MetricRecord> getMetricRecords() {
+        List<MetricRecord> list = new ArrayList<>();
+        Map<Long, MetricRecord> map = new LinkedHashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT id, recorded_at FROM metric_records ORDER BY recorded_at ASC, id ASC", null);
+        try {
+            while (c.moveToNext()) {
+                MetricRecord r = new MetricRecord();
+                r.id = c.getLong(0);
+                r.time = c.getLong(1);
+                list.add(r);
+                map.put(r.id, r);
+            }
+        } finally { c.close(); }
+        if (!list.isEmpty()) {
+            Cursor vc = db.rawQuery("SELECT record_id, field_id, value FROM metric_values ORDER BY record_id ASC, id ASC", null);
+            try {
+                while (vc.moveToNext()) {
+                    MetricRecord r = map.get(vc.getLong(0));
+                    if (r != null) r.values.put(vc.getLong(1), vc.getDouble(2));
+                }
+            } finally { vc.close(); }
+        }
+        return list;
+    }
+
+    /** 建档：只保存姓名、性别和用户自选的指标，不再强制体重/LDL/脂肪肝。 */
+    public void saveInitialProfile(String name, String gender, List<FieldValue> entries) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("profile", null, null);
+            db.delete("metrics", null, null);
+            db.delete("metric_values", null, null);
+            db.delete("metric_records", null, null);
+            db.delete("metric_fields", null, null);
+            double height = 0, weight = 0, ldl = 0, liver = 0;
+            int age = 0;
+            for (FieldValue e : entries) {
+                if ("体重".equals(e.name)) weight = e.value;
+                else if ("身高".equals(e.name)) height = e.value;
+                else if ("年龄".equals(e.name)) age = (int) Math.round(e.value);
+                else if ("低密度脂蛋白 LDL".equals(e.name)) ldl = e.value;
+                else if ("脂肪肝".equals(e.name)) liver = e.value;
+            }
+            long now = System.currentTimeMillis();
+            ContentValues p = new ContentValues();
+            p.put("id", 1);
+            p.put("name", name);
+            p.put("height_cm", height);
+            p.put("weight_kg", weight > 0 ? weight : 60.0);
+            p.put("age", age);
+            p.put("gender", gender);
+            p.put("initial_weight", weight);
+            p.put("initial_ldl", ldl);
+            p.put("initial_liver", (int) Math.round(liver));
+            p.put("created_at", now);
+            db.insertOrThrow("profile", null, p);
+            long recordId = db.insertOrThrow("metric_records", null, recordTime(now));
+            for (FieldValue e : entries) {
+                long fieldId = ensureField(db, e.name, e.unit, e.kind);
+                insertMetricValue(db, recordId, fieldId, e.value);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** 新增一次复测记录：保存本次填写的用户自选指标，并同步档案里的身高/体重/年龄。 */
+    public void saveMetricRecord(List<FieldValue> entries) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            long now = System.currentTimeMillis();
+            long recordId = db.insertOrThrow("metric_records", null, recordTime(now));
+            Double weight = null, height = null, age = null;
+            for (FieldValue e : entries) {
+                long fieldId = ensureField(db, e.name, e.unit, e.kind);
+                insertMetricValue(db, recordId, fieldId, e.value);
+                if ("体重".equals(e.name)) weight = e.value;
+                else if ("身高".equals(e.name)) height = e.value;
+                else if ("年龄".equals(e.name)) age = e.value;
+            }
+            if (weight != null || height != null || age != null) {
+                ContentValues p = new ContentValues();
+                if (weight != null) p.put("weight_kg", weight);
+                if (height != null) p.put("height_cm", height);
+                if (age != null) p.put("age", (int) Math.round(age));
+                db.update("profile", p, "id=1", null);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     public void resetAllData() {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -152,6 +371,9 @@ public final class DbHelper extends SQLiteOpenHelper {
             db.delete("points", null, null);
             db.delete("workouts", null, null);
             db.delete("metrics", null, null);
+            db.delete("metric_values", null, null);
+            db.delete("metric_records", null, null);
+            db.delete("metric_fields", null, null);
             db.delete("profile", null, null);
             db.setTransactionSuccessful();
         } finally {
@@ -178,6 +400,23 @@ public final class DbHelper extends SQLiteOpenHelper {
         } finally { c.close(); }
     }
 
+    public List<Metric> getMetrics() {
+        List<Metric> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT * FROM metrics ORDER BY measured_at ASC, id ASC", null);
+        try {
+            while (c.moveToNext()) {
+                Metric m = new Metric();
+                m.time = c.getLong(c.getColumnIndexOrThrow("measured_at"));
+                m.weight = c.getDouble(c.getColumnIndexOrThrow("weight_kg"));
+                m.ldl = c.getDouble(c.getColumnIndexOrThrow("ldl"));
+                m.liver = c.getInt(c.getColumnIndexOrThrow("liver_grade"));
+                list.add(m);
+            }
+        } finally { c.close(); }
+        return list;
+    }
+
     public Metric getLatestMetric() {
         SQLiteDatabase db = getReadableDatabase();
         Cursor c = db.rawQuery("SELECT * FROM metrics ORDER BY measured_at DESC, id DESC LIMIT 1", null);
@@ -202,6 +441,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         v.put("calories", 0);
         v.put("avg_speed", 0);
         v.put("type", type);
+        v.put("steps", 0);
         return db.insertOrThrow("workouts", null, v);
     }
 
@@ -219,17 +459,25 @@ public final class DbHelper extends SQLiteOpenHelper {
         db.insertOrThrow("points", null, v);
     }
 
-    public void updateWorkoutProgress(long id, long durationSec, double distance, double calories) {
+    public void updateWorkoutProgress(long id, long durationSec, double distance, double calories, long steps) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues v = new ContentValues();
         v.put("duration_sec", durationSec);
         v.put("distance_m", distance);
         v.put("calories", calories);
+        v.put("steps", steps);
+        db.update("workouts", v, "id=? AND ended_at=0", new String[]{String.valueOf(id)});
+    }
+
+    public void updateWorkoutSteps(long id, long steps) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("steps", steps);
         db.update("workouts", v, "id=? AND ended_at=0", new String[]{String.valueOf(id)});
     }
 
     public void finishWorkout(long id, long endedAt, long durationSec, double distance,
-                              double calories, double avgSpeed) {
+                              double calories, double avgSpeed, long steps) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues v = new ContentValues();
         v.put("ended_at", endedAt);
@@ -237,6 +485,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         v.put("distance_m", distance);
         v.put("calories", calories);
         v.put("avg_speed", avgSpeed);
+        v.put("steps", steps);
         db.update("workouts", v, "id=?", new String[]{String.valueOf(id)});
     }
 
@@ -251,6 +500,19 @@ public final class DbHelper extends SQLiteOpenHelper {
 
     public double getDistance(long workoutId) {
         return HealthMath.routeDistance(getPoints(workoutId));
+    }
+
+    public boolean deleteWorkout(long workoutId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("points", "workout_id=?", new String[]{String.valueOf(workoutId)});
+            int deleted = db.delete("workouts", "id=?", new String[]{String.valueOf(workoutId)});
+            db.setTransactionSuccessful();
+            return deleted > 0;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public List<Point> getPoints(long workoutId) {
@@ -294,6 +556,7 @@ public final class DbHelper extends SQLiteOpenHelper {
         w.calories = c.getDouble(c.getColumnIndexOrThrow("calories"));
         w.avgSpeed = c.getDouble(c.getColumnIndexOrThrow("avg_speed"));
         w.type = c.getString(c.getColumnIndexOrThrow("type"));
+        w.steps = c.getColumnIndex("steps") >= 0 ? c.getLong(c.getColumnIndexOrThrow("steps")) : 0;
         return w;
     }
 
@@ -366,7 +629,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public String exportJson() throws Exception {
         JSONObject root = new JSONObject();
         root.put("app", "QingDongFit");
-        root.put("version", 1);
+        root.put("version", 2);
         root.put("exportedAt", System.currentTimeMillis());
         SharedPreferences sp = prefs();
         JSONObject settings = new JSONObject();
@@ -411,6 +674,45 @@ public final class DbHelper extends SQLiteOpenHelper {
         } finally { mc.close(); }
         root.put("metrics", metrics);
 
+        JSONArray fields = new JSONArray();
+        Cursor fc = db.rawQuery("SELECT id, name, unit, kind, sort_order FROM metric_fields ORDER BY sort_order, id", null);
+        try {
+            while (fc.moveToNext()) {
+                JSONObject f = new JSONObject();
+                f.put("id", fc.getLong(0));
+                f.put("name", fc.getString(1));
+                f.put("unit", fc.getString(2));
+                f.put("kind", fc.getString(3));
+                f.put("sortOrder", fc.getInt(4));
+                fields.put(f);
+            }
+        } finally { fc.close(); }
+        root.put("metricFields", fields);
+
+        JSONArray records = new JSONArray();
+        Cursor rc = db.rawQuery("SELECT id, recorded_at FROM metric_records ORDER BY recorded_at, id", null);
+        try {
+            while (rc.moveToNext()) {
+                long recordId = rc.getLong(0);
+                JSONObject r = new JSONObject();
+                r.put("recordedAt", rc.getLong(1));
+                JSONArray vals = new JSONArray();
+                Cursor vc = db.rawQuery("SELECT field_id, value FROM metric_values WHERE record_id=? ORDER BY id",
+                        new String[]{String.valueOf(recordId)});
+                try {
+                    while (vc.moveToNext()) {
+                        JSONObject jv = new JSONObject();
+                        jv.put("fieldId", vc.getLong(0));
+                        jv.put("value", vc.getDouble(1));
+                        vals.put(jv);
+                    }
+                } finally { vc.close(); }
+                r.put("values", vals);
+                records.put(r);
+            }
+        } finally { rc.close(); }
+        root.put("metricRecords", records);
+
         JSONArray workouts = new JSONArray();
         Cursor wc = db.rawQuery("SELECT * FROM workouts ORDER BY id", null);
         try {
@@ -425,6 +727,8 @@ public final class DbHelper extends SQLiteOpenHelper {
                 w.put("calories", wc.getDouble(wc.getColumnIndexOrThrow("calories")));
                 w.put("avgSpeed", wc.getDouble(wc.getColumnIndexOrThrow("avg_speed")));
                 w.put("type", wc.getString(wc.getColumnIndexOrThrow("type")));
+                w.put("steps", wc.getColumnIndex("steps") >= 0
+                        ? wc.getLong(wc.getColumnIndexOrThrow("steps")) : 0);
                 JSONArray points = new JSONArray();
                 for (Point point : getPoints(id)) {
                     JSONObject jp = new JSONObject();
@@ -451,8 +755,10 @@ public final class DbHelper extends SQLiteOpenHelper {
         }
         JSONObject profile = root.optJSONObject("profile");
         JSONArray metrics = root.optJSONArray("metrics");
+        JSONArray metricFields = root.optJSONArray("metricFields");
+        JSONArray metricRecords = root.optJSONArray("metricRecords");
         JSONArray workouts = root.optJSONArray("workouts");
-        if (profile == null || metrics == null || workouts == null) {
+        if (profile == null || workouts == null || (metricRecords == null && metrics == null)) {
             throw new Exception("备份文件内容不完整");
         }
 
@@ -462,6 +768,9 @@ public final class DbHelper extends SQLiteOpenHelper {
             db.delete("points", null, null);
             db.delete("workouts", null, null);
             db.delete("metrics", null, null);
+            db.delete("metric_values", null, null);
+            db.delete("metric_records", null, null);
+            db.delete("metric_fields", null, null);
             db.delete("profile", null, null);
 
             ContentValues p = new ContentValues();
@@ -477,14 +786,60 @@ public final class DbHelper extends SQLiteOpenHelper {
             p.put("created_at", profile.optLong("createdAt", System.currentTimeMillis()));
             db.insertOrThrow("profile", null, p);
 
-            for (int i = 0; i < metrics.length(); i++) {
-                JSONObject m = metrics.getJSONObject(i);
-                ContentValues v = new ContentValues();
-                v.put("measured_at", m.getLong("measuredAt"));
-                v.put("weight_kg", m.getDouble("weightKg"));
-                v.put("ldl", m.getDouble("ldl"));
-                v.put("liver_grade", m.getInt("liverGrade"));
-                db.insertOrThrow("metrics", null, v);
+            if (metrics != null) {
+                for (int i = 0; i < metrics.length(); i++) {
+                    JSONObject m = metrics.getJSONObject(i);
+                    ContentValues v = new ContentValues();
+                    v.put("measured_at", m.getLong("measuredAt"));
+                    v.put("weight_kg", m.getDouble("weightKg"));
+                    v.put("ldl", m.getDouble("ldl"));
+                    v.put("liver_grade", m.getInt("liverGrade"));
+                    db.insertOrThrow("metrics", null, v);
+                }
+            }
+
+            if (metricFields != null && metricRecords != null) {
+                for (int i = 0; i < metricFields.length(); i++) {
+                    JSONObject f = metricFields.getJSONObject(i);
+                    ContentValues fv = new ContentValues();
+                    fv.put("id", f.getLong("id"));
+                    fv.put("name", f.getString("name"));
+                    fv.put("unit", f.optString("unit", ""));
+                    fv.put("kind", f.optString("kind", "number"));
+                    fv.put("sort_order", f.optInt("sortOrder", i));
+                    db.insertOrThrow("metric_fields", null, fv);
+                }
+                for (int i = 0; i < metricRecords.length(); i++) {
+                    JSONObject r = metricRecords.getJSONObject(i);
+                    ContentValues rv = new ContentValues();
+                    rv.put("recorded_at", r.getLong("recordedAt"));
+                    long recordId = db.insertOrThrow("metric_records", null, rv);
+                    JSONArray vals = r.optJSONArray("values");
+                    if (vals != null) {
+                        for (int j = 0; j < vals.length(); j++) {
+                            JSONObject jv = vals.getJSONObject(j);
+                            ContentValues vv = new ContentValues();
+                            vv.put("record_id", recordId);
+                            vv.put("field_id", jv.getLong("fieldId"));
+                            vv.put("value", jv.getDouble("value"));
+                            db.insertOrThrow("metric_values", null, vv);
+                        }
+                    }
+                }
+            } else if (metrics != null) {
+                // 兼容旧备份：把固定三项指标转换成动态指标字段与记录
+                long weightField = ensureField(db, "体重", "kg", "number");
+                long ldlField = ensureField(db, "低密度脂蛋白 LDL", "mmol/L", "number");
+                long liverField = ensureField(db, "脂肪肝", "", MetricCatalog.KIND_GRADE);
+                for (int i = 0; i < metrics.length(); i++) {
+                    JSONObject m = metrics.getJSONObject(i);
+                    ContentValues rv = new ContentValues();
+                    rv.put("recorded_at", m.getLong("measuredAt"));
+                    long recordId = db.insertOrThrow("metric_records", null, rv);
+                    insertMetricValue(db, recordId, weightField, m.getDouble("weightKg"));
+                    insertMetricValue(db, recordId, ldlField, m.getDouble("ldl"));
+                    insertMetricValue(db, recordId, liverField, m.getInt("liverGrade"));
+                }
             }
 
             for (int i = 0; i < workouts.length(); i++) {
@@ -497,6 +852,7 @@ public final class DbHelper extends SQLiteOpenHelper {
                 v.put("calories", w.getDouble("calories"));
                 v.put("avg_speed", w.getDouble("avgSpeed"));
                 v.put("type", w.getString("type"));
+                v.put("steps", w.optLong("steps", 0));
                 long id = db.insertOrThrow("workouts", null, v);
                 JSONArray points = w.optJSONArray("points");
                 if (points != null) {
@@ -552,8 +908,30 @@ public final class DbHelper extends SQLiteOpenHelper {
         public long time;
     }
 
+    public static final class MetricField {
+        public long id;
+        public String name, unit, kind;
+        public int sortOrder;
+    }
+
+    public static final class FieldValue {
+        public String name, unit, kind;
+        public double value;
+        public FieldValue(String name, String unit, String kind, double value) {
+            this.name = name;
+            this.unit = unit;
+            this.kind = kind;
+            this.value = value;
+        }
+    }
+
+    public static final class MetricRecord {
+        public long id, time;
+        public final LinkedHashMap<Long, Double> values = new LinkedHashMap<>();
+    }
+
     public static final class Workout {
-        public long id, startedAt, endedAt, durationSec;
+        public long id, startedAt, endedAt, durationSec, steps;
         public double distanceM, calories, avgSpeed;
         public String type;
     }

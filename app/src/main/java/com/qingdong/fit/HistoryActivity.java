@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.util.List;
 
 public final class HistoryActivity extends Activity {
@@ -26,7 +27,7 @@ public final class HistoryActivity extends Activity {
         Ui.applyInsets(scroll);
 
         root.addView(Ui.text(this, "运动记录", 25, Ui.TEXT, true));
-        root.addView(Ui.text(this, workouts.size() + " 次已完成运动 · 点击查看轨迹", 13, Ui.MUTED, false));
+        root.addView(Ui.text(this, workouts.size() + " 次已完成运动 · 点击看地图轨迹 · 长按删除", 13, Ui.MUTED, false));
         root.addView(Ui.spacer(this, 18));
 
         if (workouts.isEmpty()) {
@@ -84,9 +85,39 @@ public final class HistoryActivity extends Activity {
         stats.addView(metric("时长", w.durationSec / 60));
         stats.addView(metric("千卡", Math.round(w.calories)));
         stats.addView(metric("公里", w.distanceM / 1000.0));
+        if (w.steps > 0) {
+            LinearLayout m = Ui.vertical(this);
+            m.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            m.addView(Ui.value(this, String.valueOf(w.steps)));
+            m.addView(Ui.label(this, "步"));
+            stats.addView(m);
+        }
         card.addView(stats);
-        card.setOnClickListener(v -> showRoute(db, w));
+        card.setOnClickListener(v -> RouteMapDialog.show(this, db, w));
+        card.setOnLongClickListener(v -> {
+            confirmDelete(db, w);
+            return true;
+        });
         return card;
+    }
+
+    private void confirmDelete(DbHelper db, DbHelper.Workout w) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除这条运动记录？")
+                .setMessage(typeLabel(w.type) + " · " + HealthMath.dateTime(w.startedAt)
+                        + "\n" + HealthMath.duration(w.durationSec)
+                        + " · " + HealthMath.distance(w.distanceM)
+                        + "\n\n轨迹和统计数据会一并删除，无法恢复。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (dialog, which) -> {
+                    if (db.deleteWorkout(w.id)) {
+                        Toast.makeText(this, "运动记录已删除", Toast.LENGTH_SHORT).show();
+                        recreate();
+                    } else {
+                        Toast.makeText(this, "记录不存在或已删除", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
     }
 
     private String typeLabel(String type) {
@@ -99,7 +130,7 @@ public final class HistoryActivity extends Activity {
 
     private void showRoute(DbHelper db, DbHelper.Workout w) {
         RouteView route = new RouteView(this);
-        route.setPoints(db.getPoints(w.id));
+        route.setPoints(HealthMath.displayRoute(db.getPoints(w.id)));
         LinearLayout box = Ui.vertical(this);
         int p = Ui.dp(this, 20);
         box.setPadding(p, p, p, p);
