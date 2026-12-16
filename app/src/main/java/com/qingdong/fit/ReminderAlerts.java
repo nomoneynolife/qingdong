@@ -8,7 +8,27 @@ import android.net.Uri;
 import android.os.Build;
 
 public final class ReminderAlerts {
+    // 响铃服务专用的静音高优先级渠道：声音由 MediaPlayer 循环播放，
+    // 用静音渠道可以避免系统通知音与自播铃声重复叠加。
+    private static final String RINGING_CHANNEL = "reminder_ringing_v1";
+
     private ReminderAlerts() {}
+
+    public static String ringingChannelId() {
+        return RINGING_CHANNEL;
+    }
+
+    public static void syncRingingChannel(Context context) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = new NotificationChannel(RINGING_CHANNEL,
+                "运动提醒响铃", NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("响铃期间持续显示，可打开提醒页或稍后提醒");
+        channel.setSound(null, null);
+        channel.enableVibration(false); // 震动由服务内的 Vibrator 持续驱动
+        channel.setBypassDnd(false);
+        manager.createNotificationChannel(channel);
+    }
 
     public static void syncChannel(Context context) {
         if (Build.VERSION.SDK_INT < 26) return;

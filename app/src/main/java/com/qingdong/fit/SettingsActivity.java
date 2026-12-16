@@ -34,7 +34,7 @@ public final class SettingsActivity extends Activity {
     private DbHelper db;
     private Switch reminder;
     private TextView reminderTime, dailyGoal, batteryStatus, fullScreenStatus, autoStartStatus,
-            popupStatus, reminderStatus, reminderMusic, reminderBackground;
+            popupStatus, overlayStatus, reminderStatus, reminderMusic, reminderBackground;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
     private LinearLayout reminderDetails;
     private android.widget.Button reminderDetailsButton;
@@ -91,7 +91,7 @@ public final class SettingsActivity extends Activity {
         reminderMusic.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         reminderMusic.setOnClickListener(v -> pickReminderSound());
         reminderDetails.addView(reminderMusic);
-        reminderBackground = Ui.text(this, "测试背景  " + backgroundName() + "  ›", 14, Ui.MINT, true);
+        reminderBackground = Ui.text(this, "提醒背景  " + backgroundName() + "  ›", 14, Ui.MINT, true);
         reminderBackground.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         reminderBackground.setOnClickListener(v -> pickReminderBackground());
         reminderDetails.addView(reminderBackground);
@@ -141,6 +141,10 @@ public final class SettingsActivity extends Activity {
         popupStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
         popupStatus.setOnClickListener(v -> openAppSettings("请在应用信息或权限管理中允许“后台弹出界面”。"));
         surviveCard.addView(popupStatus);
+        overlayStatus = Ui.text(this, overlayText(), 13, Ui.MINT, true);
+        overlayStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
+        overlayStatus.setOnClickListener(v -> openOverlaySettings());
+        surviveCard.addView(overlayStatus);
         surviveCard.addView(Ui.text(this, "自启动和后台弹出界面没有跨厂商统一读取接口，请以系统设置中的实际开关为准。", 12, Ui.MUTED, false));
         surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button battery = Ui.button(this, "申请忽略电池优化", false);
@@ -162,6 +166,7 @@ public final class SettingsActivity extends Activity {
             nameInput.setText(profile.name);
             nameInput.setSingleLine(true);
             profileCard.addView(nameInput);
+            profileCard.addView(Ui.spacer(this, 14));
             profileCard.addView(Ui.label(this, "性别"));
             android.widget.Spinner genderSpinner = new android.widget.Spinner(this);
             genderSpinner.setAdapter(new android.widget.ArrayAdapter<>(this,
@@ -265,7 +270,7 @@ public final class SettingsActivity extends Activity {
 
     private void pickReminderBackground() {
         String[] items = {"默认减肥动态 GIF", "从设备选择图片或 GIF…"};
-        new AlertDialog.Builder(this).setTitle("提醒测试背景")
+        new AlertDialog.Builder(this).setTitle("提醒背景")
                 .setItems(items, (dialog, which) -> {
                     if (which == 0) {
                         db.prefs().edit().remove(DbHelper.KEY_REMINDER_BACKGROUND_PATH)
@@ -290,7 +295,7 @@ public final class SettingsActivity extends Activity {
 
     private void refreshMediaLabels() {
         reminderMusic.setText("提醒音乐  " + ReminderSounds.name(db, ReminderSounds.selected(db)) + "  ›");
-        reminderBackground.setText("测试背景  " + backgroundName() + "  ›");
+        reminderBackground.setText("提醒背景  " + backgroundName() + "  ›");
     }
 
     private void openReminderPermissions() {
@@ -317,6 +322,10 @@ public final class SettingsActivity extends Activity {
                         Uri.parse("package:" + getPackageName())));
             }
             return;
+        }
+        // 悬浮窗权限能显著提升后台弹出提醒页的成功率，但属于可选增强，不阻断后续校准。
+        if (!Settings.canDrawOverlays(this)) {
+            openOverlaySettings();
         }
         ReminderScheduler.scheduleNext(this);
         updateReminderStatus();
@@ -432,6 +441,21 @@ public final class SettingsActivity extends Activity {
         openAppSettings("请在通知管理中允许“全屏通知”。");
     }
 
+    private String overlayText() {
+        boolean granted = Settings.canDrawOverlays(this);
+        return granted ? "悬浮窗（后台弹出）：已开启（弹窗更可靠）"
+                : "悬浮窗（后台弹出）：未开启，点击去授权  ›";
+    }
+
+    private void openOverlaySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) {
+            openAppSettings("请在应用信息中找到“悬浮窗”或“显示在其他应用上层”并允许。");
+        }
+    }
+
     private void openAppSettings(String message) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         try {
@@ -515,7 +539,7 @@ public final class SettingsActivity extends Activity {
                 db.prefs().edit().putString(DbHelper.KEY_REMINDER_BACKGROUND_PATH, file.getAbsolutePath())
                         .putString(DbHelper.KEY_REMINDER_BACKGROUND_NAME, name).apply();
                 refreshMediaLabels();
-                Toast.makeText(this, "测试背景已更新", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "提醒背景已更新", Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
                 Toast.makeText(this, "背景导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
             }
@@ -564,6 +588,7 @@ public final class SettingsActivity extends Activity {
         super.onResume();
         if (batteryStatus != null) batteryStatus.setText(batteryText());
         if (fullScreenStatus != null) fullScreenStatus.setText(fullScreenText());
+        if (overlayStatus != null) overlayStatus.setText(overlayText());
         updateReminderStatus();
     }
 
