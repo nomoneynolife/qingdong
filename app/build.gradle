@@ -10,8 +10,8 @@ android {
         applicationId "com.qingdong.fit"
         minSdk 26
         targetSdk 35
-        versionCode 45
-        versionName "0.1.45"
+        versionCode 50
+        versionName "0.1.50"
         vectorDrawables.useSupportLibrary false
     }
 
