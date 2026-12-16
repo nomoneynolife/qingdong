@@ -10,13 +10,33 @@ android {
         applicationId "com.qingdong.fit"
         minSdk 26
         targetSdk 35
-        versionCode 44
-        versionName "0.1.44"
+        versionCode 45
+        versionName "0.1.45"
         vectorDrawables.useSupportLibrary false
     }
 
-    buildTypes {
+    signingConfigs {
+        // 固定项目签名：任何电脑拉取代码后编译的 APK 使用同一证书，可直接覆盖安装。
+        debug {
+            storeFile rootProject.file("keystore/qingdong.jks")
+            storePassword "qingdong123456"
+            keyAlias "qingdong"
+            keyPassword "qingdong123456"
+        }
         release {
+            storeFile rootProject.file("keystore/qingdong.jks")
+            storePassword "qingdong123456"
+            keyAlias "qingdong"
+            keyPassword "qingdong123456"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

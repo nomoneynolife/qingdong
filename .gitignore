@@ -22,3 +22,6 @@ captures/
 # Native builds
 .cxx/
 .externalNativeBuild/
+
+# Local signing keystore (do not publish)
+keystore/
