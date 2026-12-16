@@ -2,6 +2,7 @@ package com.qingdong.fit;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -11,9 +12,13 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 public final class OnboardingActivity extends Activity {
+    private static final int REQ_IMPORT = 4001;
     private android.widget.EditText nameInput;
     private Spinner genderSpinner;
     private MetricInputRows rows;
@@ -93,7 +98,48 @@ public final class OnboardingActivity extends Activity {
         android.widget.Button save = Ui.button(this, "建立基线，开始轻动", true);
         save.setOnClickListener(v -> save());
         root.addView(save);
+
+        root.addView(Ui.spacer(this, 22));
+        LinearLayout importCard = Ui.card(this);
+        importCard.addView(Ui.text(this, "已有轻动备份？", 15, Ui.TEXT, true));
+        importCard.addView(Ui.text(this,
+                "换机或重装后，直接导入此前导出的 JSON 备份，会自动恢复姓名、健康基线、指标与运动记录，无需重新填写。",
+                13, Ui.MUTED, false));
+        android.widget.Button importButton = Ui.button(this, "导入 JSON 备份", false);
+        importButton.setOnClickListener(v -> pickImportFile());
+        importCard.addView(importButton);
+        root.addView(importCard);
         root.addView(Ui.spacer(this, 12));
+    }
+
+    private void pickImportFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, REQ_IMPORT);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_IMPORT || resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) throw new Exception("无法读取");
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = is.read(buffer)) != -1) bos.write(buffer, 0, n);
+            DbHelper db = new DbHelper(this);
+            db.importJson(bos.toString(StandardCharsets.UTF_8.name()));
+            db.prefs().edit().putBoolean(DbHelper.KEY_ONBOARDED, true).apply();
+            ReminderScheduler.scheduleNext(this);
+            Toast.makeText(this, "导入成功，已恢复档案与记录", Toast.LENGTH_SHORT).show();
+            openMain();
+        } catch (Exception e) {
+            Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private TextView sectionTitle(String text) {

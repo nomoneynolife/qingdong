@@ -34,7 +34,7 @@ public final class SettingsActivity extends Activity {
     private DbHelper db;
     private Switch reminder;
     private TextView reminderTime, dailyGoal, batteryStatus, fullScreenStatus, autoStartStatus,
-            popupStatus, overlayStatus, reminderStatus, reminderMusic, reminderBackground;
+            reminderStatus, reminderMusic, reminderBackground;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
     private LinearLayout reminderDetails;
     private android.widget.Button reminderDetailsButton;
@@ -133,26 +133,23 @@ public final class SettingsActivity extends Activity {
         fullScreenStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
         fullScreenStatus.setOnClickListener(v -> openFullScreenSettings());
         surviveCard.addView(fullScreenStatus);
+        TextView lockScreenStatus = Ui.text(this, "锁屏显示：需手动确认（厂商设置）  ›", 13, Ui.MINT, true);
+        lockScreenStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
+        lockScreenStatus.setOnClickListener(v -> openAppSettings("请在应用信息 → 权限管理中找到“锁屏显示”，并允许轻动在锁屏上显示。"));
+        surviveCard.addView(lockScreenStatus);
         autoStartStatus = Ui.text(this, "应用自启动：需手动确认（厂商设置）  ›", 13, Ui.MINT, true);
         autoStartStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
         autoStartStatus.setOnClickListener(v -> openAppSettings("请在应用信息中找到“自启动”，并允许轻动后台运行。"));
         surviveCard.addView(autoStartStatus);
-        popupStatus = Ui.text(this, "后台弹出界面：需手动确认（厂商设置）  ›", 13, Ui.MINT, true);
-        popupStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
-        popupStatus.setOnClickListener(v -> openAppSettings("请在应用信息或权限管理中允许“后台弹出界面”。"));
-        surviveCard.addView(popupStatus);
-        overlayStatus = Ui.text(this, overlayText(), 13, Ui.MINT, true);
-        overlayStatus.setPadding(0, Ui.dp(this, 10), 0, 0);
-        overlayStatus.setOnClickListener(v -> openOverlaySettings());
-        surviveCard.addView(overlayStatus);
-        surviveCard.addView(Ui.text(this, "自启动和后台弹出界面没有跨厂商统一读取接口，请以系统设置中的实际开关为准。", 12, Ui.MUTED, false));
+        surviveCard.addView(Ui.spacer(this, 8));
+        surviveCard.addView(Ui.text(this, "锁屏弹窗需同时开启“全屏通知”和“锁屏显示”两个权限，缺一不可；锁屏显示与自启动为厂商权限，没有统一读取接口，请以系统设置中的实际开关为准。", 12, Ui.MUTED, false));
         surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button battery = Ui.button(this, "申请忽略电池优化", false);
         battery.setOnClickListener(v -> requestBatteryWhitelist());
         surviveCard.addView(battery);
         surviveCard.addView(Ui.spacer(this, 12));
         android.widget.Button appSettings = Ui.button(this, "打开应用系统设置", false);
-        appSettings.setOnClickListener(v -> openAppSettings("请检查自启动、后台运行和后台弹出界面权限。"));
+        appSettings.setOnClickListener(v -> openAppSettings("请检查自启动和后台运行权限。"));
         surviveCard.addView(appSettings);
         root.addView(surviveCard);
 
@@ -206,9 +203,17 @@ public final class SettingsActivity extends Activity {
         root.addView(dataCard);
 
         LinearLayout about = Ui.card(this);
-        about.addView(Ui.text(this, "轻动 0.1.23", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "轻动 " + appVersionName(), 16, Ui.TEXT, true));
         about.addView(Ui.text(this, "本地优先 · 无账号 · 可迁移\n健康指标仅供参考，不构成医疗建议。", 12, Ui.MUTED, false));
         root.addView(about);
+    }
+
+    private String appVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private Switch reminderSwitch(String label, String key, boolean defaultValue) {
@@ -323,10 +328,6 @@ public final class SettingsActivity extends Activity {
             }
             return;
         }
-        // 悬浮窗权限能显著提升后台弹出提醒页的成功率，但属于可选增强，不阻断后续校准。
-        if (!Settings.canDrawOverlays(this)) {
-            openOverlaySettings();
-        }
         ReminderScheduler.scheduleNext(this);
         updateReminderStatus();
         Toast.makeText(this, "提醒权限正常，已重新校准下一次提醒", Toast.LENGTH_SHORT).show();
@@ -425,7 +426,7 @@ public final class SettingsActivity extends Activity {
 
     private String fullScreenText() {
         boolean allowed = ReminderAlerts.hasFullScreenPermission(this);
-        return allowed ? "锁屏显示：已允许全屏通知（正常）" : "锁屏显示：未允许全屏通知，点击去设置  ›";
+        return allowed ? "全屏通知：已允许（正常）" : "全屏通知：未允许，点击去设置  ›";
     }
 
     private void openFullScreenSettings() {
@@ -439,21 +440,6 @@ public final class SettingsActivity extends Activity {
             }
         }
         openAppSettings("请在通知管理中允许“全屏通知”。");
-    }
-
-    private String overlayText() {
-        boolean granted = Settings.canDrawOverlays(this);
-        return granted ? "悬浮窗（后台弹出）：已开启（弹窗更可靠）"
-                : "悬浮窗（后台弹出）：未开启，点击去授权  ›";
-    }
-
-    private void openOverlaySettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Exception ignored) {
-            openAppSettings("请在应用信息中找到“悬浮窗”或“显示在其他应用上层”并允许。");
-        }
     }
 
     private void openAppSettings(String message) {
@@ -588,7 +574,6 @@ public final class SettingsActivity extends Activity {
         super.onResume();
         if (batteryStatus != null) batteryStatus.setText(batteryText());
         if (fullScreenStatus != null) fullScreenStatus.setText(fullScreenText());
-        if (overlayStatus != null) overlayStatus.setText(overlayText());
         updateReminderStatus();
     }
 
