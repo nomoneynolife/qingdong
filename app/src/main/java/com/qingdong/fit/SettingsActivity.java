@@ -33,10 +33,10 @@ public final class SettingsActivity extends Activity {
     private static final int REQ_CUSTOM_BACKGROUND = 3007;
     private DbHelper db;
     private Switch reminder;
-    private TextView reminderTime, dailyGoal, batteryStatus, fullScreenStatus, autoStartStatus,
+    private TextView dailyGoal, batteryStatus, fullScreenStatus, autoStartStatus,
             reminderStatus, reminderMusic, reminderBackground;
     private Switch fullScreenSwitch, soundSwitch, vibrateSwitch;
-    private LinearLayout reminderDetails;
+    private LinearLayout reminderDetails, reminderTimesBox;
     private android.widget.Button reminderDetailsButton;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -112,10 +112,10 @@ public final class SettingsActivity extends Activity {
         });
         reminderDetails.addView(test);
         remindCard.addView(reminderDetails);
-        reminderTime = Ui.text(this, "提醒时间  " + timeString(), 14, Ui.MINT, true);
-        reminderTime.setPadding(0, Ui.dp(this, 14), 0, 0);
-        reminderTime.setOnClickListener(v -> pickTime());
-        remindCard.addView(reminderTime);
+        reminderTimesBox = Ui.vertical(this);
+        reminderTimesBox.setPadding(0, Ui.dp(this, 14), 0, 0);
+        remindCard.addView(reminderTimesBox);
+        renderReminderTimes();
         dailyGoal = Ui.text(this, "每日目标  " + db.prefs().getInt(DbHelper.KEY_DAILY_GOAL, 30) + " 分钟", 14, Ui.MINT, true);
         dailyGoal.setPadding(0, Ui.dp(this, 12), 0, 0);
         dailyGoal.setOnClickListener(v -> pickGoal());
@@ -344,25 +344,75 @@ public final class SettingsActivity extends Activity {
         }
         if (status.length() == 0) {
             long next = db.prefs().getLong(DbHelper.KEY_REMINDER_NEXT_AT, 0);
+            int count = ReminderScheduler.getTimes(db.prefs()).size();
             status.append(reminder.isChecked() && next > 0
-                    ? "提醒正常 · 下次 " + new java.text.SimpleDateFormat("MM月dd日 HH:mm",
+                    ? "提醒正常 · 每日 " + count + " 次 · 下次 " + new java.text.SimpleDateFormat("MM月dd日 HH:mm",
                             java.util.Locale.CHINA).format(new java.util.Date(next))
                     : "提醒权限正常 · 每日提醒已关闭");
         }
         reminderStatus.setText(status.toString());
     }
 
-    private String timeString() {
-        return String.format(java.util.Locale.CHINA, "%02d:%02d:%02d",
-                db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19),
-                db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30),
-                db.prefs().getInt(DbHelper.KEY_REMINDER_SECOND, 0));
+    private void renderReminderTimes() {
+        if (reminderTimesBox == null) return;
+        reminderTimesBox.removeAllViews();
+        java.util.List<String> times = ReminderScheduler.getTimes(db.prefs());
+        reminderTimesBox.addView(Ui.text(this, "提醒时间（可添加多个）", 13, Ui.MUTED, true));
+        for (int i = 0; i < times.size(); i++) {
+            final int index = i;
+            String value = times.get(i);
+            LinearLayout row = Ui.horizontal(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = Ui.dp(this, 10);
+            row.setLayoutParams(rowLp);
+            TextView timeView = Ui.text(this, "提醒时间  " + value + "  ›", 14, Ui.MINT, true);
+            timeView.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            timeView.setOnClickListener(v -> pickTime(index));
+            row.addView(timeView);
+            TextView delete = Ui.text(this, "删除", 13, Ui.ORANGE, true);
+            delete.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            delete.setOnClickListener(v -> deleteTime(index));
+            row.addView(delete);
+            reminderTimesBox.addView(row);
+        }
+        android.widget.Button add = Ui.button(this, "＋ 添加提醒时间", false);
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLp.topMargin = Ui.dp(this, 12);
+        add.setLayoutParams(addLp);
+        add.setOnClickListener(v -> pickTime(-1));
+        reminderTimesBox.addView(add);
     }
 
-    private void pickTime() {
-        int h = db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19);
-        int m = db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30);
-        int s = db.prefs().getInt(DbHelper.KEY_REMINDER_SECOND, 0);
+    private void deleteTime(int index) {
+        java.util.List<String> times = ReminderScheduler.getTimes(db.prefs());
+        if (times.size() <= 1) {
+            Toast.makeText(this, "至少保留一个提醒时间", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (index < 0 || index >= times.size()) return;
+        times.remove(index);
+        ReminderScheduler.saveTimes(db.prefs(), times);
+        ReminderScheduler.scheduleNext(this);
+        renderReminderTimes();
+        updateReminderStatus();
+    }
+
+    private void pickTime(int editIndex) {
+        java.util.List<String> times = ReminderScheduler.getTimes(db.prefs());
+        String current = (editIndex >= 0 && editIndex < times.size())
+                ? times.get(editIndex)
+                : ReminderScheduler.formatTime(
+                        db.prefs().getInt(DbHelper.KEY_REMINDER_HOUR, 19),
+                        db.prefs().getInt(DbHelper.KEY_REMINDER_MINUTE, 30),
+                        db.prefs().getInt(DbHelper.KEY_REMINDER_SECOND, 0));
+        String[] parts = current.split(":");
+        int h = Integer.parseInt(parts[0]);
+        int m = Integer.parseInt(parts[1]);
+        int s = Integer.parseInt(parts[2]);
         NumberPicker hourPicker = numberPicker(h, 0, 23);
         NumberPicker minutePicker = numberPicker(m, 0, 59);
         NumberPicker secondPicker = numberPicker(s, 0, 59);
@@ -381,19 +431,33 @@ public final class SettingsActivity extends Activity {
         row.addView(Ui.text(this, "时          分          秒", 12, Ui.MUTED, false));
 
         new AlertDialog.Builder(this)
-                .setTitle("设置提醒时间")
+                .setTitle(editIndex >= 0 ? "修改提醒时间" : "添加提醒时间")
                 .setView(row)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确定", (dialog, which) -> {
                     int hour = hourPicker.getValue();
                     int minute = minutePicker.getValue();
                     int second = secondPicker.getValue();
-                    db.prefs().edit().putInt(DbHelper.KEY_REMINDER_HOUR, hour)
-                            .putInt(DbHelper.KEY_REMINDER_MINUTE, minute)
-                            .putInt(DbHelper.KEY_REMINDER_SECOND, second).apply();
-                    reminderTime.setText("提醒时间  " + String.format(java.util.Locale.CHINA,
-                            "%02d:%02d:%02d", hour, minute, second));
+                    String value = ReminderScheduler.formatTime(hour, minute, second);
+                    java.util.List<String> latest = ReminderScheduler.getTimes(db.prefs());
+                    for (int i = 0; i < latest.size(); i++) {
+                        if (i != editIndex && latest.get(i).equals(value)) {
+                            Toast.makeText(this, "该时间已存在，请选择其他时间", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                    }
+                    if (editIndex >= 0 && editIndex < latest.size()) {
+                        latest.set(editIndex, value);
+                    } else {
+                        if (latest.size() >= ReminderScheduler.MAX_TIMES) {
+                            Toast.makeText(this, "最多添加 " + ReminderScheduler.MAX_TIMES + " 个提醒时间", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        latest.add(value);
+                    }
+                    ReminderScheduler.saveTimes(db.prefs(), latest);
                     ReminderScheduler.scheduleNext(this);
+                    renderReminderTimes();
                     updateReminderStatus();
                 })
                 .show();

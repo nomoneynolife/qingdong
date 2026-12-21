@@ -29,6 +29,7 @@ public final class DbHelper extends SQLiteOpenHelper {
     public static final String KEY_REMINDER_HOUR = "reminder_hour";
     public static final String KEY_REMINDER_MINUTE = "reminder_minute";
     public static final String KEY_REMINDER_SECOND = "reminder_second";
+    public static final String KEY_REMINDER_TIMES = "reminder_times";
     public static final String KEY_REMINDER_FULL_SCREEN = "reminder_full_screen";
     public static final String KEY_REMINDER_SOUND = "reminder_sound";
     public static final String KEY_REMINDER_VIBRATE = "reminder_vibrate";
@@ -644,6 +645,9 @@ public final class DbHelper extends SQLiteOpenHelper {
         settings.put("reminderHour", sp.getInt(KEY_REMINDER_HOUR, 19));
         settings.put("reminderMinute", sp.getInt(KEY_REMINDER_MINUTE, 30));
         settings.put("reminderSecond", sp.getInt(KEY_REMINDER_SECOND, 0));
+        JSONArray reminderTimes = new JSONArray();
+        for (String t : ReminderScheduler.getTimes(sp)) reminderTimes.put(t);
+        settings.put("reminderTimes", reminderTimes);
         settings.put("reminderFullScreen", sp.getBoolean(KEY_REMINDER_FULL_SCREEN, true));
         settings.put("reminderSound", sp.getBoolean(KEY_REMINDER_SOUND, true));
         settings.put("reminderVibrate", sp.getBoolean(KEY_REMINDER_VIBRATE, true));
@@ -880,17 +884,31 @@ public final class DbHelper extends SQLiteOpenHelper {
 
             JSONObject settings = root.optJSONObject("settings");
             if (settings != null) {
+                int hour = settings.optInt("reminderHour", 19);
+                int minute = settings.optInt("reminderMinute", 30);
+                int second = settings.optInt("reminderSecond", 0);
                 spEdit()
                         .putBoolean(KEY_REMINDER, settings.optBoolean("reminderEnabled", true))
-                        .putInt(KEY_REMINDER_HOUR, settings.optInt("reminderHour", 19))
-                        .putInt(KEY_REMINDER_MINUTE, settings.optInt("reminderMinute", 30))
-                        .putInt(KEY_REMINDER_SECOND, settings.optInt("reminderSecond", 0))
+                        .putInt(KEY_REMINDER_HOUR, hour)
+                        .putInt(KEY_REMINDER_MINUTE, minute)
+                        .putInt(KEY_REMINDER_SECOND, second)
                         .putBoolean(KEY_REMINDER_FULL_SCREEN, settings.optBoolean("reminderFullScreen", true))
                         .putBoolean(KEY_REMINDER_SOUND, settings.optBoolean("reminderSound", true))
                         .putBoolean(KEY_REMINDER_VIBRATE, settings.optBoolean("reminderVibrate", true))
                         .putString(KEY_REMINDER_SOUND_NAME, settings.optString("reminderSoundName", ReminderSounds.GENTLE))
                         .putInt(KEY_DAILY_GOAL, settings.optInt("dailyGoalMinutes", 30))
                         .apply();
+                List<String> importedTimes = new ArrayList<>();
+                JSONArray timesArray = settings.optJSONArray("reminderTimes");
+                if (timesArray != null) {
+                    for (int i = 0; i < timesArray.length(); i++) {
+                        importedTimes.add(timesArray.optString(i));
+                    }
+                }
+                if (importedTimes.isEmpty()) {
+                    importedTimes.add(ReminderScheduler.formatTime(hour, minute, second));
+                }
+                ReminderScheduler.saveTimes(prefs(), importedTimes);
             }
             db.setTransactionSuccessful();
         } finally {
